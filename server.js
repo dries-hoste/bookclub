@@ -245,6 +245,33 @@ function todayLocal() {
   return new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in server-local TZ
 }
 
+// The organizer does not vote; every other club member is expected to.
+function expectedVoterNames() {
+  if (!members.length) return null;
+  const others = members.filter(m => m !== state.organizer);
+  return others.length ? others : members.slice(0, 1);
+}
+
+function expectedVoterCount() {
+  const expected = expectedVoterNames();
+  return expected ? expected.length : state.expectedVoters;
+}
+
+function voterNamesNow() {
+  const names = Object.keys(state.votes);
+  const expected = expectedVoterNames();
+  return expected ? names.filter(n => expected.includes(n)) : names;
+}
+
+// Count only votes from eligible voters so duplicate/stale names can't make
+// the round look finished while somebody still has to vote.
+function allVotedNow() {
+  if (state.phase !== 'voting') return false;
+  const expected = expectedVoterNames();
+  if (expected) return expected.every(n => state.votes[n] !== undefined);
+  return state.expectedVoters > 0 && Object.keys(state.votes).length >= state.expectedVoters;
+}
+
 // ── Book lookup ────────────────────────────────────────────────────────────
 
 function fetchJson(url) {
@@ -377,9 +404,9 @@ app.get('/api/lookup', async (req, res) => {
 // ── API ───────────────────────────────────────────────────────────────────
 
 app.get('/api/state', (req, res) => {
-  const voterNames = Object.keys(state.votes);
+  const voterNames = voterNamesNow();
   const voteCount  = voterNames.length;
-  const allVoted   = state.phase === 'voting' && state.expectedVoters > 0 && voteCount >= state.expectedVoters;
+  const allVoted   = allVotedNow();
 
   const alreadyReadCounts = {};
   const alreadyReadNames  = {};
@@ -397,12 +424,12 @@ app.get('/api/state', (req, res) => {
   const myVote = me && state.votes[me] ? state.votes[me] : null;
   const myAlreadyRead = me && state.alreadyRead[me] ? state.alreadyRead[me] : [];
 
-  const response = { phase: state.phase, books: state.books, expectedVoters: state.expectedVoters, voteCount, voterNames, allVoted, alreadyReadCounts, alreadyReadNames, organizer: state.organizer || null, wishlist: state.wishlist || [], history: state.history || [], members, tieResolved: state.tieResolved, chosenBook: state.chosenBook, concludedAt: state.concludedAt, meeting: state.meeting || null, myVote, myAlreadyRead, revealed: !!state.revealed };
+  const response = { phase: state.phase, books: state.books, expectedVoters: expectedVoterCount(), voteCount, voterNames, allVoted, alreadyReadCounts, alreadyReadNames, organizer: state.organizer || null, wishlist: state.wishlist || [], history: state.history || [], members, tieResolved: state.tieResolved, chosenBook: state.chosenBook, concludedAt: state.concludedAt, meeting: state.meeting || null, myVote, myAlreadyRead, revealed: !!state.revealed };
 
   if (allVoted && state.revealed) {
     const voteCounts = {};
     state.books.forEach(b => { voteCounts[b.title] = 0; });
-    Object.values(state.votes).forEach(t => { voteCounts[t] = (voteCounts[t] || 0) + 1; });
+    voterNamesNow().forEach(n => { const t = state.votes[n]; voteCounts[t] = (voteCounts[t] || 0) + 1; });
     response.voteCounts  = voteCounts;
     response.voteDetails = state.votes;
   }
@@ -441,14 +468,12 @@ app.post('/api/edit-books', async (req, res) => {
 });
 
 app.post('/api/vote', async (req, res) => {
-  const { name, bookTitle, alreadyRead } = req.body;
-  if (!name?.trim())  return res.status(400).json({ error: 'Please enter your name.' });
+  const { bookTitle, alreadyRead } = req.body;
   if (!bookTitle)     return res.status(400).json({ error: 'Please select a book.' });
   if (state.phase !== 'voting') return res.status(400).json({ error: 'Voting is not open.' });
 
-  const normalizedName = name.trim();
-  const wasAllVoted = state.expectedVoters > 0 && Object.keys(state.votes).length >= state.expectedVoters;
-  if (wasAllVoted) return res.status(400).json({ error: 'Voting is closed — everyone has voted.' });
+  const normalizedName = req.auth.user;
+  if (allVotedNow()) return res.status(400).json({ error: 'Voting is closed — everyone has voted.' });
   if (!state.books.some(b => b.title === bookTitle)) return res.status(400).json({ error: 'Invalid book selection.' });
 
   state.votes[normalizedName] = bookTitle;
@@ -458,22 +483,20 @@ app.post('/api/vote', async (req, res) => {
     else delete state.alreadyRead[normalizedName];
   }
 
-  const allVoted = Object.keys(state.votes).length >= state.expectedVoters;
+  const allVoted = allVotedNow();
 
   await saveState();
   res.json({ success: true, allVoted });
 });
 
 app.post('/api/report-read', async (req, res) => {
-  const { name, alreadyRead } = req.body;
-  if (!name?.trim()) return res.status(400).json({ error: 'Please enter your name.' });
+  const { alreadyRead } = req.body;
   if (state.phase !== 'voting') return res.status(400).json({ error: 'Voting is not open.' });
   if (!Array.isArray(alreadyRead)) return res.status(400).json({ error: 'Invalid selection.' });
 
-  const wasAllVoted = state.expectedVoters > 0 && Object.keys(state.votes).length >= state.expectedVoters;
-  if (wasAllVoted) return res.status(400).json({ error: 'Voting is closed — everyone has voted.' });
+  if (allVotedNow()) return res.status(400).json({ error: 'Voting is closed — everyone has voted.' });
 
-  const normalizedName = name.trim();
+  const normalizedName = req.auth.user;
   const valid = alreadyRead.filter(t => state.books.some(b => b.title === t));
   if (valid.length > 0) state.alreadyRead[normalizedName] = valid;
   else delete state.alreadyRead[normalizedName];
@@ -484,13 +507,12 @@ app.post('/api/report-read', async (req, res) => {
 app.post('/api/reveal', async (req, res) => {
   if (req.auth.user !== state.organizer) return res.status(403).json({ error: 'Alleen de organisator kan het resultaat onthullen.' });
   if (state.phase !== 'voting') return res.status(400).json({ error: 'Voting is not open.' });
-  const voteCount = Object.keys(state.votes).length;
-  if (!(state.expectedVoters > 0 && voteCount >= state.expectedVoters)) {
+  if (!allVotedNow()) {
     return res.status(400).json({ error: 'Nog niet iedereen heeft gestemd.' });
   }
   const voteCounts = {};
   state.books.forEach(b => { voteCounts[b.title] = 0; });
-  Object.values(state.votes).forEach(t => { voteCounts[t] = (voteCounts[t] || 0) + 1; });
+  voterNamesNow().forEach(n => { const t = state.votes[n]; voteCounts[t] = (voteCounts[t] || 0) + 1; });
   const maxVotes = Math.max(...Object.values(voteCounts));
   const winners = state.books.filter(b => voteCounts[b.title] === maxVotes);
   winners.forEach(winner => {
@@ -539,7 +561,7 @@ app.post('/api/resolve-tie', async (req, res) => {
 
   const voteCounts = {};
   state.books.forEach(b => { voteCounts[b.title] = 0; });
-  Object.values(state.votes).forEach(t => { voteCounts[t] = (voteCounts[t] || 0) + 1; });
+  voterNamesNow().forEach(n => { const t = state.votes[n]; voteCounts[t] = (voteCounts[t] || 0) + 1; });
   const maxVotes = Math.max(...Object.values(voteCounts));
   const tiedBooks = state.books.filter(b => voteCounts[b.title] === maxVotes);
 
