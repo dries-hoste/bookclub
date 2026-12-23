@@ -218,7 +218,16 @@ function migrate(data) {
   if (!('chosenBook' in data)) data.chosenBook = null;
   if (!('meeting' in data)) data.meeting = null;
   if (!('revealed' in data)) data.revealed = false;
-  data.history.forEach(e => { if (!e.ratings) e.ratings = {}; });
+  data.history.forEach(e => {
+    if (!e.ratings) e.ratings = {};
+    if (e.book) {
+      e.book.genres = cleanGenres(e.book.genres);
+      e.book.publicationYear = cleanPublicationYear(e.book.publicationYear);
+      e.book.originalLanguage = String(e.book.originalLanguage || '').trim();
+      e.book.authorNationality = String(e.book.authorNationality || '').trim();
+      e.book.authorGender = cleanAuthorGender(e.book.authorGender);
+    }
+  });
   syncRankingFor(data);
   return data;
 }
@@ -279,6 +288,7 @@ if (process.env.DATABASE_URL) {
 }
 
 let state;
+let metadataEnriching = false;
 async function saveState() { await storage.save(state); }
 
 function todayLocal() {
@@ -327,6 +337,37 @@ function fetchJson(url) {
   });
 }
 
+function fetchJsonWithRetry(url, { retries = 4, baseDelay = 800, timeout = 10000 } = {}) {
+  const headers = { 'User-Agent': 'bookclub-app/1.0 (https://github.com/dries-hoste/bookclub)' };
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (fn, value) => { if (settled) return; settled = true; fn(value); };
+    const attempt = n => {
+      const req = https.get(url, { headers, timeout }, res => {
+        let body = '';
+        res.on('data', c => body += c);
+        res.on('end', () => {
+          const status = res.statusCode || 0;
+          if ((status === 429 || status >= 500) && n < retries) {
+            const retryAfter = parseInt(res.headers['retry-after'] || '0', 10);
+            const delay = Math.max(baseDelay * Math.pow(2, n), retryAfter * 1000);
+            setTimeout(() => attempt(n + 1), delay);
+            return;
+          }
+          try { done(resolve, JSON.parse(body)); }
+          catch { done(reject, new Error(`Invalid JSON (${status})`)); }
+        });
+      });
+      req.on('timeout', () => req.destroy(new Error('Request timeout')));
+      req.on('error', err => {
+        if (n < retries) setTimeout(() => attempt(n + 1), baseDelay * Math.pow(2, n));
+        else done(reject, err);
+      });
+    };
+    attempt(0);
+  });
+}
+
 async function fetchOpenLibrary(title, author) {
   const params = new URLSearchParams({ title, limit: '3' });
   if (author) params.set('author', author);
@@ -349,6 +390,10 @@ async function fetchOpenLibrary(title, author) {
     pageCount: doc.number_of_pages_median || null,
     coverUrl: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : null,
     description,
+    publicationYear: doc.first_publish_year || null,
+    originalLanguage: null,
+    authorNationality: null,
+    authorGender: null,
   };
 }
 
@@ -358,6 +403,276 @@ function googleBooksSearch(title, author, langRestrict) {
   const apiKey = process.env.GOOGLE_BOOKS_API_KEY ? `&key=${process.env.GOOGLE_BOOKS_API_KEY}` : '';
   const lang = langRestrict ? `&langRestrict=${langRestrict}` : '';
   return fetchJson(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=10&printType=books${lang}${apiKey}`);
+}
+
+const LANGUAGE_NAMES = {
+  en: 'Engels', nl: 'Nederlands', fr: 'Frans', de: 'Duits', es: 'Spaans',
+  it: 'Italiaans', pt: 'Portugees', ja: 'Japans', zh: 'Chinees', ru: 'Russisch',
+  ar: 'Arabisch', ko: 'Koreaans', sv: 'Zweeds', no: 'Noors', nb: 'Noors',
+  nn: 'Noors', da: 'Deens', fi: 'Fins', pl: 'Pools', cs: 'Tsjechisch',
+  tr: 'Turks', el: 'Grieks', he: 'Hebreeuws', hi: 'Hindi', id: 'Indonesisch',
+  ro: 'Roemeens', hu: 'Hongaars', uk: 'Oekraïens', vi: 'Vietnamees', th: 'Thai',
+  ca: 'Catalaans', sl: 'Sloveens', sk: 'Slowaaks', hr: 'Kroatisch', sr: 'Servisch',
+  bg: 'Bulgaars', lt: 'Litouws', lv: 'Lets', et: 'Ests', is: 'IJslands',
+  fa: 'Perzisch', ur: 'Urdu', bn: 'Bengaals', ta: 'Tamil', af: 'Afrikaans',
+  sw: 'Swahili', la: 'Latijn', ga: 'Iers', cy: 'Welsh', eu: 'Baskisch',
+};
+
+function languageDisplayName(code) {
+  if (!code) return null;
+  const c = String(code).trim().toLowerCase();
+  return LANGUAGE_NAMES[c] || c.toUpperCase();
+}
+
+function parsePublicationYear(value) {
+  const m = String(value || '').match(/\b(1[0-9]{3}|20[0-9]{2}|2100)\b/);
+  return m ? parseInt(m[0], 10) : null;
+}
+
+function cleanGenres(value) {
+  const raw = Array.isArray(value) ? value : typeof value === 'string' ? [value] : [];
+  const split = raw.flatMap(s => String(s).split(/[/,;]/).map(part => part.trim()).filter(Boolean));
+  const seen = new Set();
+  const out = [];
+  split.forEach(genre => {
+    const key = genre.toLowerCase();
+    if (key === 'general' || seen.has(key)) return;
+    seen.add(key);
+    out.push(genre);
+  });
+  return out.slice(0, 30);
+}
+
+function cleanPublicationYear(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 && n <= 3000 ? Math.trunc(n) : null;
+}
+
+function cleanAuthorGender(value) {
+  const v = String(value || '').trim().toLowerCase();
+  return ['male', 'female', 'non-binary', 'other'].includes(v) ? v : '';
+}
+
+function cleanHistoryBook(book) {
+  return {
+    title: book.title.trim(),
+    author: (book.author || '').trim(),
+    pageCount: book.pageCount || null,
+    coverUrl: book.coverUrl || null,
+    genres: cleanGenres(book.genres),
+    publicationYear: cleanPublicationYear(book.publicationYear),
+    originalLanguage: (book.originalLanguage || '').trim(),
+    authorNationality: (book.authorNationality || '').trim(),
+    authorGender: cleanAuthorGender(book.authorGender),
+  };
+}
+
+const authorMetaCache = new Map();
+
+const NATIONALITY_ADJECTIVES = [
+  ['american', 'US'], ['british', 'GB'], ['english', 'GB'], ['scottish', 'GB'],
+  ['welsh', 'GB'], ['irish', 'IE'], ['dutch', 'NL'], ['belgian', 'BE'],
+  ['french', 'FR'], ['german', 'DE'], ['spanish', 'ES'], ['italian', 'IT'],
+  ['portuguese', 'PT'], ['swedish', 'SE'], ['norwegian', 'NO'], ['danish', 'DK'],
+  ['finnish', 'FI'], ['icelandic', 'IS'], ['polish', 'PL'], ['russian', 'RU'],
+  ['ukrainian', 'UA'], ['czech', 'CZ'], ['turkish', 'TR'], ['greek', 'GR'],
+  ['swiss', 'CH'], ['austrian', 'AT'], ['canadian', 'CA'], ['australian', 'AU'],
+  ['new zealand', 'NZ'], ['japanese', 'JP'], ['chinese', 'CN'], ['korean', 'KR'],
+  ['indian', 'IN'], ['nigerian', 'NG'], ['ghanaian', 'GH'], ['south african', 'ZA'],
+  ['brazilian', 'BR'], ['mexican', 'MX'], ['argentine', 'AR'], ['argentinian', 'AR'],
+  ['colombian', 'CO'], ['chilean', 'CL'], ['peruvian', 'PE'], ['israeli', 'IL'],
+  ['lebanese', 'LB'], ['egyptian', 'EG'], ['moroccan', 'MA'], ['kenyan', 'KE'],
+  ['ethiopian', 'ET'], ['indonesian', 'ID'], ['filipino', 'PH'], ['vietnamese', 'VN'],
+  ['thai', 'TH'], ['pakistani', 'PK'], ['bangladeshi', 'BD'],
+];
+
+function countryFromDescription(description) {
+  const text = ` ${String(description || '').toLowerCase()} `;
+  if (!text.trim()) return null;
+  for (const [adj, code] of NATIONALITY_ADJECTIVES) {
+    if (text.includes(` ${adj} `)) return code;
+  }
+  return null;
+}
+
+async function fetchWikidataAuthor(author) {
+  const key = (author || '').trim().toLowerCase();
+  if (!key) return {};
+  if (authorMetaCache.has(key)) return authorMetaCache.get(key);
+  const result = {};
+  let cacheable = false;
+  try {
+    const search = await fetchJsonWithRetry(`https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(author)}&language=en&uselang=en&format=json&limit=5&type=item`);
+    cacheable = true;
+    const candidates = search.search || [];
+    const norm = s => (s || '').toLowerCase().trim();
+    const writerRe = /(writer|author|novelist|poet|essayist|journalist|playwright|screenwriter|schrijver|auteur|dichter|romanschrijver)/i;
+    const pick = candidates.find(c => norm(c.label) === key && writerRe.test(c.description || ''))
+      || candidates.find(c => norm(c.label) === key)
+      || candidates.find(c => writerRe.test(c.description || ''))
+      || candidates[0];
+    if (pick) {
+      const ent = await fetchJsonWithRetry(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${pick.id}&props=claims|descriptions&languages=en|nl&format=json`);
+      const entity = ent.entities?.[pick.id] || {};
+      const claims = entity.claims || {};
+      const claimIds = prop => (claims[prop] || []).map(c => c.mainsnak?.datavalue?.value?.id).filter(Boolean);
+      const genderId = claimIds('P21')[0];
+      const countryIds = claimIds('P27');
+      const refIds = [...new Set([genderId, ...countryIds].filter(Boolean))];
+      if (refIds.length) {
+        const refs = await fetchJsonWithRetry(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${refIds.join('|')}&props=labels|claims&languages=en|nl&format=json`);
+        if (genderId) {
+          if (genderId === 'Q6581097') result.authorGender = 'male';
+          else if (genderId === 'Q6581072') result.authorGender = 'female';
+          else if (genderId === 'Q48270') result.authorGender = 'non-binary';
+          else {
+            const ge = refs.entities?.[genderId];
+            if (ge?.labels?.en?.value || ge?.labels?.nl?.value) result.authorGender = 'other';
+          }
+        }
+        for (const cid of countryIds) {
+          const ce = refs.entities?.[cid];
+          if (!ce) continue;
+          const code = ce.claims?.P297?.[0]?.mainsnak?.datavalue?.value;
+          if (typeof code === 'string' && /^[A-Za-z]{2}$/.test(code)) {
+            result.authorNationality = code.toUpperCase();
+            break;
+          }
+          const label = ce.labels?.nl?.value || ce.labels?.en?.value;
+          if (label) {
+            result.authorNationality = label;
+            break;
+          }
+        }
+      }
+      if (!result.authorNationality) {
+        const description = entity.descriptions?.en?.value || entity.descriptions?.nl?.value || pick.description || '';
+        const guessed = countryFromDescription(description);
+        if (guessed) result.authorNationality = guessed;
+      }
+    }
+  } catch {}
+  if (cacheable) authorMetaCache.set(key, result);
+  return result;
+}
+
+async function enrichAuthorMetadata(results) {
+  const authors = [...new Set((results || []).map(r => r.author).filter(Boolean))];
+  if (!authors.length) return;
+  const metas = new Map();
+  await Promise.allSettled(authors.map(async name => {
+    metas.set(name, await fetchWikidataAuthor(name));
+  }));
+  (results || []).forEach(r => {
+    const meta = metas.get(r.author);
+    if (!meta) return;
+    if (!r.authorNationality && meta.authorNationality) r.authorNationality = meta.authorNationality;
+    if (!r.authorGender && meta.authorGender) r.authorGender = meta.authorGender;
+  });
+}
+
+async function mapLimit(items, limit, fn) {
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (idx < items.length) {
+      const item = items[idx++];
+      try { await fn(item); } catch {}
+    }
+  });
+  await Promise.all(workers);
+}
+
+async function fetchGoogleBookMeta(title, author) {
+  try {
+    const data = await googleBooksSearch(title, author);
+    const items = data.items || [];
+    const norm = s => (s || '').toLowerCase().trim();
+    const wantTitle = norm(title);
+    const wantAuthor = norm(author);
+    const scored = items
+      .filter(it => it.volumeInfo?.language || it.volumeInfo?.publishedDate)
+      .map(it => {
+        const vi = it.volumeInfo || {};
+        const t = norm(vi.title);
+        const a = norm(vi.authors?.[0]);
+        let score = 0;
+        if (t === wantTitle) score += 100;
+        else if (t.startsWith(wantTitle) || t.includes(wantTitle)) score += 30;
+        if (wantAuthor && a.includes(wantAuthor)) score += 20;
+        const lang = (vi.language || '').toLowerCase();
+        if (lang === 'en' || lang === 'nl') score += 10;
+        return { vi, score };
+      })
+      .sort((a, b) => b.score - a.score);
+    const best = scored[0]?.vi;
+    if (!best) return {};
+    return {
+      originalLanguage: languageDisplayName(best.language),
+      publicationYear: parsePublicationYear(best.publishedDate),
+    };
+  } catch {
+    return {};
+  }
+}
+
+async function enrichMissingHistoryMetadata() {
+  const entries = (state.history || []).filter(e => e.book && (
+    !e.book.originalLanguage || !e.book.publicationYear || !e.book.authorNationality || !e.book.authorGender
+  ));
+  if (!entries.length) return;
+
+  console.log(`Metadata enrichment: filling missing fields for ${entries.length} history entries...`);
+
+  const authorNames = [...new Set(entries.map(e => (e.book.author || '').trim()).filter(Boolean))];
+  const authorMetas = new Map();
+  await mapLimit(authorNames, 2, async author => {
+    authorMetas.set(author, await fetchWikidataAuthor(author));
+  });
+
+  const bookMetaToFind = new Map();
+  entries.forEach(e => {
+    if ((e.book.originalLanguage && e.book.publicationYear) || !e.book.title) return;
+    const key = `${e.book.title.trim().toLowerCase()}|${(e.book.author || '').trim().toLowerCase()}`;
+    if (!bookMetaToFind.has(key)) {
+      bookMetaToFind.set(key, { title: e.book.title.trim(), author: (e.book.author || '').trim() });
+    }
+  });
+  const bookMetaResults = new Map();
+  await mapLimit([...bookMetaToFind.entries()], 3, async ([key, book]) => {
+    bookMetaResults.set(key, await fetchGoogleBookMeta(book.title, book.author));
+  });
+
+  let changed = false;
+  entries.forEach(e => {
+    const b = e.book;
+    const meta = authorMetas.get((b.author || '').trim()) || {};
+    if (!b.authorNationality && meta.authorNationality) {
+      b.authorNationality = meta.authorNationality;
+      changed = true;
+    }
+    if (!b.authorGender && meta.authorGender) {
+      b.authorGender = meta.authorGender;
+      changed = true;
+    }
+    if (b.title) {
+      const key = `${b.title.trim().toLowerCase()}|${(b.author || '').trim().toLowerCase()}`;
+      const bookMeta = bookMetaResults.get(key) || {};
+      if (!b.originalLanguage && bookMeta.originalLanguage) {
+        b.originalLanguage = bookMeta.originalLanguage;
+        changed = true;
+      }
+      if (!b.publicationYear && bookMeta.publicationYear) {
+        b.publicationYear = bookMeta.publicationYear;
+        changed = true;
+      }
+    }
+  });
+
+  if (changed) {
+    await saveState();
+    console.log('Metadata enrichment: saved updated history metadata.');
+  }
 }
 
 // Lightweight language check for description text. Metadata language can be
@@ -494,13 +809,20 @@ app.get('/api/lookup', async (req, res) => {
           pageCount: vi.pageCount || null,
           coverUrl: vi.imageLinks?.thumbnail?.replace('http:', 'https:') || null,
           description: vi.description || null,
+          publicationYear: parsePublicationYear(vi.publishedDate),
+          originalLanguage: languageDisplayName(vi.language),
+          authorNationality: null,
+          authorGender: null,
         };
       });
 
       // Top-level fields describe the best match (used by the book-detail
       // modal); `results` carries the choices for the lookup picker.
       const best = results[0];
-      const description = await resolveDescription(best.title, best.author, data.items);
+      const [, description] = await Promise.all([
+        enrichAuthorMetadata(results),
+        resolveDescription(best.title, best.author, data.items),
+      ]);
       if (results[0]) results[0].description = description;
       return res.json({ found: true, ...best, description, results });
     }
@@ -508,6 +830,7 @@ app.get('/api/lookup', async (req, res) => {
     // Google Books found nothing — fall back to Open Library entirely
     const ol = await fetchOpenLibrary(title, author);
     if (!ol) return res.json({ found: false });
+    await enrichAuthorMetadata([ol]);
     return res.json({ found: true, ...ol, results: [ol] });
   } catch (e) {
     console.error('Lookup error:', e.message);
@@ -538,7 +861,7 @@ app.get('/api/state', (req, res) => {
   const myVote = me && state.votes[me] ? state.votes[me] : null;
   const myAlreadyRead = me && state.alreadyRead[me] ? state.alreadyRead[me] : [];
 
-  const response = { phase: state.phase, books: state.books, expectedVoters: expectedVoterCount(), voteCount, voterNames, allVoted, alreadyReadCounts, alreadyReadNames, organizer: state.organizer || null, wishlist: state.wishlist || [], history: state.history || [], ranking: state.ranking || [], lastWheel: state.lastWheel || null, members, tieResolved: state.tieResolved, chosenBook: state.chosenBook, concludedAt: state.concludedAt, meeting: state.meeting || null, myVote, myAlreadyRead, revealed: !!state.revealed };
+  const response = { phase: state.phase, books: state.books, expectedVoters: expectedVoterCount(), voteCount, voterNames, allVoted, alreadyReadCounts, alreadyReadNames, organizer: state.organizer || null, wishlist: state.wishlist || [], history: state.history || [], ranking: state.ranking || [], lastWheel: state.lastWheel || null, members, tieResolved: state.tieResolved, chosenBook: state.chosenBook, concludedAt: state.concludedAt, meeting: state.meeting || null, myVote, myAlreadyRead, revealed: !!state.revealed, metadataEnriching };
 
   if (allVoted && state.revealed) {
     const voteCounts = {};
@@ -702,7 +1025,7 @@ app.post('/api/history', async (req, res) => {
   if (!organizer?.trim()) return res.status(400).json({ error: 'Organizer is required.' });
   if (!book?.title?.trim()) return res.status(400).json({ error: 'Book title is required.' });
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const entry = { id, date, organizer: organizer.trim(), book: { title: book.title.trim(), author: (book.author || '').trim(), pageCount: book.pageCount || null, coverUrl: book.coverUrl || null } };
+  const entry = { id, date, organizer: organizer.trim(), book: cleanHistoryBook(book) };
   if (!state.history) state.history = [];
   const beforeRanking = eligibleHistoryIdsFor(state.history);
   state.history.push(entry);
@@ -722,7 +1045,7 @@ app.put('/api/history/:id', async (req, res) => {
   if (!book?.title?.trim()) return res.status(400).json({ error: 'Book title is required.' });
   const existingRatings = state.history[idx].ratings || {};
   const beforeRanking = eligibleHistoryIdsFor(state.history);
-  state.history[idx] = { id, date, organizer: organizer.trim(), book: { title: book.title.trim(), author: (book.author || '').trim(), pageCount: book.pageCount || null, coverUrl: book.coverUrl || null }, ratings: existingRatings };
+  state.history[idx] = { id, date, organizer: organizer.trim(), book: cleanHistoryBook(book), ratings: existingRatings };
   syncRankingFor(state, beforeRanking);
   await saveState();
   res.json({ success: true });
@@ -802,6 +1125,33 @@ app.get('/api/history/export', (req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="bookclub-geschiedenis.csv"');
   res.send(csv);
+});
+
+app.post('/api/history/:id/metadata', async (req, res) => {
+  const { id } = req.params;
+  if (!state.history) return res.status(404).json({ error: 'Not found.' });
+  const entry = state.history.find(h => h.id === id);
+  if (!entry || !entry.book) return res.status(404).json({ error: 'Not found.' });
+  const meta = req.body || {};
+  let changed = false;
+  if (!entry.book.publicationYear && meta.publicationYear) {
+    const year = cleanPublicationYear(meta.publicationYear);
+    if (year) { entry.book.publicationYear = year; changed = true; }
+  }
+  if (!entry.book.originalLanguage && meta.originalLanguage) {
+    entry.book.originalLanguage = String(meta.originalLanguage).trim();
+    changed = true;
+  }
+  if (!entry.book.authorNationality && meta.authorNationality) {
+    entry.book.authorNationality = String(meta.authorNationality).trim();
+    changed = true;
+  }
+  if (!entry.book.authorGender && meta.authorGender) {
+    const gender = cleanAuthorGender(meta.authorGender);
+    if (gender) { entry.book.authorGender = gender; changed = true; }
+  }
+  if (changed) await saveState();
+  res.json({ success: true });
 });
 
 app.post('/api/history/:id/rate', async (req, res) => {
@@ -908,6 +1258,12 @@ async function start() {
   const historyCount = state.history?.length ?? 0;
   const wishlistCount = state.wishlist?.length ?? 0;
   console.log(`State loaded: phase=${state.phase}, history=${historyCount}, wishlist=${wishlistCount}`);
+  if (process.env.BOOKCLUB_DISABLE_ENRICHMENT !== '1') {
+    metadataEnriching = true;
+    enrichMissingHistoryMetadata()
+      .catch(err => console.error('Metadata enrichment error:', err.message))
+      .finally(() => { metadataEnriching = false; });
+  }
   const server = app.listen(PORT, () => {
     console.log(`\nBookclub app → http://localhost:${PORT}`);
     if (members.length) {

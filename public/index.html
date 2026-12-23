@@ -732,6 +732,18 @@
     }
     .book-modal-author { font-size: 0.85rem; color: var(--gray); font-style: italic; margin-bottom: 0.25rem; }
     .book-modal-pages { font-size: 0.8rem; color: var(--gray); }
+    .book-modal-details {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.4rem 1rem;
+      border-top: 1px solid var(--border);
+      padding-top: 1rem;
+      margin-top: 1rem;
+    }
+    .book-modal-details:empty { display: none; }
+    .book-modal-detail { display: flex; flex-direction: column; gap: 0.1rem; font-size: 0.78rem; }
+    .book-modal-detail-label { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--gray); }
+    .book-modal-detail-value { color: var(--mid-brown); font-weight: 500; }
     .book-modal-description {
       font-size: 0.88rem;
       line-height: 1.6;
@@ -739,6 +751,7 @@
       border-top: 1px solid var(--border);
       padding-top: 1rem;
     }
+    .book-modal-details + .book-modal-description { border-top: none; padding-top: 0.75rem; }
     .book-modal-loading { font-size: 0.88rem; color: var(--gray); font-style: italic; }
     .book-modal-ratings {
       border-top: 1px solid var(--border);
@@ -1192,6 +1205,7 @@
     /* ── History panel ── */
     #history-panel,
     #ranking-panel,
+    #stats-panel,
     #meeting-panel {
       max-width: 760px;
       margin: 0 auto;
@@ -1260,6 +1274,57 @@
       appearance: none;
       cursor: pointer;
     }
+    .hist-meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.75rem; }
+    .hist-meta-grid .form-group { margin-bottom: 0; }
+    .hist-meta-grid input,
+    .hist-meta-grid select {
+      width: 100%;
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      padding: 0.55rem 0.75rem;
+      font-size: 0.88rem;
+      font-family: inherit;
+      color: var(--brown);
+      background: var(--paper);
+      box-sizing: border-box;
+    }
+    .hist-meta-grid select { appearance: none; cursor: pointer; }
+    .hist-meta-grid input:focus,
+    .hist-meta-grid select:focus { outline: none; border-color: var(--gold); }
+    .hist-meta-grid .genre-form-group { grid-column: 1 / -1; }
+    .genre-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.45rem; }
+    .genre-tags:empty { display: none; }
+    .genre-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.15rem 0.5rem;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: var(--muted-gold);
+      color: var(--mid-brown);
+      font-size: 0.78rem;
+    }
+    .genre-tag button {
+      background: none;
+      border: none;
+      color: inherit;
+      cursor: pointer;
+      font-size: 1rem;
+      line-height: 1;
+      padding: 0;
+      font-family: inherit;
+    }
+    .genre-add-row { display: flex; gap: 0.4rem; margin-bottom: 0.45rem; align-items: stretch; }
+    .genre-add-row input { flex: 1 1 0; width: auto; min-width: 0; }
+    .genre-add-row .genre-add-btn {
+      width: auto;
+      flex-shrink: 0;
+      padding: 0.45rem 0.75rem;
+      font-size: 0.78rem;
+      white-space: nowrap;
+    }
+    .hist-meta-grid .genre-select { width: 100%; }
     .hist-list { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem; }
     .hist-item {
       display: flex;
@@ -1357,6 +1422,156 @@
     @media (max-width: 600px) {
       .rank-item { gap: 0.45rem; padding: 0.5rem; }
       .rank-position { min-width: 1.1rem; font-size: 1rem; }
+    }
+
+    /* ── Statistics panel ── */
+    .stats-cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1.5rem;
+    }
+    .stat-card {
+      padding: 1rem;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--paper);
+    }
+    .stat-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--gray);
+      margin-bottom: 0.35rem;
+    }
+    .stat-value {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--brown);
+    }
+    .stat-value-small { font-size: 1.05rem; line-height: 1.3; }
+    .stat-sub { font-size: 0.75rem; color: var(--gray); margin-top: 0.2rem; }
+    .stats-section { margin-bottom: 1.5rem; }
+    .stats-section-title {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--mid-brown);
+      opacity: 0.75;
+      margin: 0 0 0.6rem;
+    }
+    .stats-organizers { display: flex; flex-direction: column; gap: 0.4rem; }
+    .genre-filter-hint { font-size: 0.75rem; color: var(--gray); margin: 0 0 0.5rem; }
+    .genre-filter-list { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.75rem; }
+    .genre-filter-chip {
+      border: 1px solid var(--border);
+      background: var(--muted-gold);
+      color: var(--mid-brown);
+      border-radius: 20px;
+      padding: 0.2rem 0.65rem;
+      font-family: inherit;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+    .genre-filter-chip.excluded {
+      background: transparent;
+      color: var(--gray);
+      border-style: dashed;
+      opacity: 0.7;
+      text-decoration: line-through;
+    }
+    .stats-org-row { display: flex; align-items: center; gap: 0.6rem; font-size: 0.82rem; }
+    .stats-org-name { min-width: 5rem; color: var(--mid-brown); }
+    .stats-org-bar-track {
+      flex: 1;
+      height: 10px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .stats-org-bar-fill { height: 100%; background: var(--gold); border-radius: 99px; }
+    .stats-org-count { min-width: 1.5rem; text-align: right; color: var(--gray); font-variant-numeric: tabular-nums; }
+    .stats-charts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .stats-chart-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      background: var(--paper);
+    }
+    .pie-chart { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .pie {
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      box-shadow: inset 0 0 0 1px rgba(0,0,0,0.08);
+    }
+    .pie-legend { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.78rem; flex: 1; min-width: 120px; }
+    .pie-legend-item { display: flex; align-items: center; gap: 0.4rem; }
+    .pie-dot { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+    .pie-legend-label { flex: 1; color: var(--mid-brown); }
+    .pie-legend-value { color: var(--gray); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .stats-empty, .stats-note { font-size: 0.78rem; color: var(--gray); margin: 0.4rem 0 0; }
+    .pub-timeline {
+      margin-left: 0.35rem;
+      border-left: 2px solid var(--border);
+      padding-left: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+    .pub-timeline-item { position: relative; display: flex; align-items: center; gap: 0.6rem; }
+    .pub-timeline-item::before {
+      content: '';
+      position: absolute;
+      left: calc(-1rem - 6px);
+      top: 50%;
+      transform: translateY(-50%);
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--gold);
+      border: 2px solid var(--white);
+      box-sizing: border-box;
+    }
+    .pub-timeline-year {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--mid-brown);
+      min-width: 3.2rem;
+    }
+    .pub-timeline-info { display: flex; flex-direction: column; min-width: 0; }
+    .pub-timeline-title { font-weight: 600; font-size: 0.85rem; color: var(--brown); }
+    .pub-timeline-author { font-size: 0.75rem; color: var(--gray); }
+    .world-map-wrap {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--paper);
+      padding: 0.4rem;
+      overflow: hidden;
+    }
+    .world-map { display: block; width: 100%; height: auto; max-height: 360px; }
+    .world-country { fill: var(--paper); stroke: var(--border); stroke-width: 0.35; vector-effect: non-scaling-stroke; }
+    .world-country.has-data { stroke: var(--mid-brown); stroke-width: 0.5; }
+    .map-legend { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; margin-top: 0.65rem; font-size: 0.78rem; color: var(--mid-brown); }
+    .map-legend-item { display: inline-flex; align-items: center; gap: 0.35rem; }
+    .map-legend-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gold); display: inline-block; }
+    .map-legend-count { color: var(--gray); }
+    @media (max-width: 640px) {
+      .stats-cards { grid-template-columns: 1fr; }
+      .stats-charts-grid { grid-template-columns: 1fr; }
+      .book-modal-details { grid-template-columns: 1fr; }
+      .hist-meta-grid { grid-template-columns: 1fr; }
     }
 
     /* ── Hamburger ── */
@@ -1575,6 +1790,7 @@
   <button class="nav-item" data-nav="wishlist">Verlanglijst</button>
   <button class="nav-item" data-nav="history">Geschiedenis</button>
   <button class="nav-item" data-nav="ranking">Ranglijst</button>
+  <button class="nav-item" data-nav="stats">Statistieken</button>
   <button class="nav-item" data-nav="organizer">Organisator kiezen</button>
   <button class="nav-item" data-nav="meeting">Volgende meeting</button>
   <button class="nav-item" data-nav="logout">Uitloggen</button>
@@ -1891,6 +2107,44 @@
         <button class="lookup-btn" data-lookup="hist">Opzoeken</button>
       </div>
       <div id="hist-preview" class="lookup-preview" style="display:none;margin-top:0.5rem"></div>
+      <div class="hist-meta-grid">
+        <div class="form-group genre-form-group">
+          <label for="hist-genre-input">Genres</label>
+          <div id="hist-genre-tags" class="genre-tags"></div>
+          <div class="genre-add-row">
+            <input type="text" id="hist-genre-input" placeholder="Typ een genre en druk op Enter" />
+            <button type="button" class="btn btn-secondary genre-add-btn" id="hist-genre-add-btn">Toevoegen</button>
+          </div>
+          <select id="hist-genre-select" class="genre-select" aria-label="Kies een bestaand genre">
+            <option value="">Kies bestaand genre…</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="hist-year">Publicatiejaar</label>
+          <input type="number" id="hist-year" min="1" max="3000" placeholder="bijv. 1965" />
+        </div>
+        <div class="form-group">
+          <label for="hist-language">Oorspronkelijke taal</label>
+          <input type="text" id="hist-language" list="hist-language-list" placeholder="bijv. Engels" />
+          <datalist id="hist-language-list">
+            <option value="Nederlands"></option><option value="Engels"></option><option value="Frans"></option><option value="Duits"></option><option value="Spaans"></option><option value="Italiaans"></option><option value="Portugees"></option><option value="Zweeds"></option><option value="Noors"></option><option value="Deens"></option><option value="Fins"></option><option value="Pools"></option><option value="Russisch"></option><option value="Oekraïens"></option><option value="Tsjechisch"></option><option value="Turks"></option><option value="Arabisch"></option><option value="Hebreeuws"></option><option value="Japans"></option><option value="Chinees"></option><option value="Koreaans"></option><option value="Hindi"></option><option value="Indonesisch"></option><option value="Grieks"></option><option value="Latijn"></option>
+          </datalist>
+        </div>
+        <div class="form-group">
+          <label for="hist-nationality">Auteursnationaliteit</label>
+          <select id="hist-nationality"><option value="">Onbekend</option></select>
+        </div>
+        <div class="form-group">
+          <label for="hist-gender">Auteursgender</label>
+          <select id="hist-gender">
+            <option value="">Onbekend</option>
+            <option value="female">Vrouw</option>
+            <option value="male">Man</option>
+            <option value="non-binary">Non-binair</option>
+            <option value="other">Anders</option>
+          </select>
+        </div>
+      </div>
       <div style="display:flex;gap:0.5rem;margin-top:0.75rem;align-items:center;flex-wrap:wrap">
         <button class="btn btn-gold" id="hist-submit-btn">Item toevoegen</button>
         <button class="link-btn" id="hist-cancel-btn" style="display:none">Annuleren</button>
@@ -1910,6 +2164,56 @@
     <p class="rank-hint">Sleep de boeken om jullie volgorde aan te passen. Het boek dat jullie nu lezen staat hier nog niet tussen.</p>
     <div id="ranking-list" class="rank-list"></div>
     <p id="ranking-empty" class="wl-empty" style="display:none">Nog geen gelezen boeken om te rangschikken.</p>
+  </div>
+</section>
+
+<section id="stats-panel" style="display:none">
+  <div class="wishlist-inner">
+    <div class="wishlist-header">
+      <h3 class="wishlist-title">Statistieken</h3>
+    </div>
+    <div class="stats-cards">
+      <div class="stat-card">
+        <div class="stat-label">Totaal gelezen pagina's</div>
+        <div class="stat-value" id="stat-total-pages">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Langste boek</div>
+        <div class="stat-value stat-value-small" id="stat-longest">-</div>
+        <div class="stat-sub" id="stat-longest-sub"></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Kortste boek</div>
+        <div class="stat-value stat-value-small" id="stat-shortest">-</div>
+        <div class="stat-sub" id="stat-shortest-sub"></div>
+      </div>
+    </div>
+
+    <div class="stats-section">
+      <h4 class="stats-section-title">Genres</h4>
+      <div id="stats-genres"></div>
+    </div>
+
+    <div class="stats-charts-grid">
+      <div class="stats-chart-card">
+        <h4 class="stats-section-title">Auteursgender</h4>
+        <div id="stats-gender-chart"></div>
+      </div>
+      <div class="stats-chart-card">
+        <h4 class="stats-section-title">Oorspronkelijke taal</h4>
+        <div id="stats-language-chart"></div>
+      </div>
+    </div>
+
+    <div class="stats-section">
+      <h4 class="stats-section-title">Publicatietijdlijn</h4>
+      <div id="stats-timeline"></div>
+    </div>
+
+    <div class="stats-section">
+      <h4 class="stats-section-title">Nationaliteiten van auteurs</h4>
+      <div id="stats-world-map"></div>
+    </div>
   </div>
 </section>
 
@@ -1995,6 +2299,7 @@
         <div class="book-modal-pages" id="book-modal-pages"></div>
       </div>
     </div>
+    <div class="book-modal-details" id="book-modal-details"></div>
     <div class="book-modal-description" id="book-modal-description"></div>
     <div class="book-modal-ratings" id="book-modal-ratings"></div>
   </div>
@@ -2013,6 +2318,7 @@
   };
 
   let pollTimer = null;
+  let metadataPollTimer = null;
   let currentPage = 'home';
   let selectedBook = null;
   let selectedTieBook = null;
@@ -2020,6 +2326,7 @@
   let pendingVoterName = '';
   let wishlistMeta = {};
   let histMeta = {};
+  let histGenres = [];
   let editingHistId = null;
   let waitingForBookUpdate = false;
   let reportedBookTitles = null;
@@ -2034,6 +2341,72 @@
     d.textContent = str;
     return d.innerHTML;
   }
+
+  const GENDER_LABELS = { female: 'Vrouw', male: 'Man', 'non-binary': 'Non-binair', other: 'Anders' };
+  const PIE_COLORS = ['#c9973a', '#8b5a2b', '#e0a96d', '#6b4226', '#b8956a', '#7a4c2c', '#d4b895', '#a07848', '#5a3520', '#e8c8a0'];
+
+  let regionNames = null;
+  try { regionNames = new Intl.DisplayNames(['nl'], { type: 'region' }); } catch (_) {}
+
+  function countryLabel(value) {
+    const s = String(value || '').trim();
+    if (!s) return '';
+    if (/^[A-Za-z]{2}$/.test(s)) {
+      try { return regionNames?.of(s.toUpperCase()) || s.toUpperCase(); } catch (_) { return s.toUpperCase(); }
+    }
+    return s;
+  }
+
+  function genderLabel(value) {
+    return GENDER_LABELS[String(value || '').trim().toLowerCase()] || 'Onbekend';
+  }
+
+  let worldGeo = null;
+  function populateCountrySelect() {
+    const sel = document.getElementById('hist-nationality');
+    if (!sel || !worldGeo) return;
+    const current = sel.value;
+    const codes = [...new Set(worldGeo.features.map(f => f.code).filter(Boolean))]
+      .sort((a, b) => countryLabel(a).localeCompare(countryLabel(b), 'nl'));
+    sel.innerHTML = '<option value="">Onbekend</option>' + codes.map(code => `<option value="${esc(code)}">${esc(countryLabel(code))}</option>`).join('');
+    if (current) setCountrySelectValue(current);
+  }
+
+  function setCountrySelectValue(value) {
+    const sel = document.getElementById('hist-nationality');
+    if (!sel) return;
+    const v = String(value || '').trim();
+    if (!v) { sel.value = ''; return; }
+    if (![...sel.options].some(o => o.value === v)) {
+      const opt = document.createElement('option');
+      opt.value = v;
+      opt.textContent = countryLabel(v);
+      sel.appendChild(opt);
+    }
+    sel.value = v;
+  }
+
+  function normalizeCountryCode(value) {
+    const s = String(value || '').trim();
+    if (!s) return '';
+    if (/^[A-Za-z]{2}$/.test(s)) return s.toUpperCase();
+    if (worldGeo) {
+      const n = s.toLowerCase();
+      const f = worldGeo.features.find(feat => (feat.name || '').toLowerCase() === n || countryLabel(feat.code).toLowerCase() === n);
+      if (f) return f.code;
+    }
+    return s;
+  }
+
+  const worldGeoPromise = fetch('/world-countries.json')
+    .then(r => r.json())
+    .then(geo => {
+      worldGeo = geo;
+      populateCountrySelect();
+      if (currentPage === 'stats' && window._lastState) renderStatistics(window._lastState);
+      return geo;
+    })
+    .catch(() => null);
 
   function showView(id) {
     document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
@@ -2098,11 +2471,18 @@
     renderWishlist(state);
     renderHistory(state);
     renderRanking(state);
+    renderStatistics(state);
     renderCurrentBook(state);
     renderMeeting(state);
     if (state.members?.length) renderOrgMembers(state.members);
     renderLastWheel(state);
     render(state);
+
+    clearTimeout(metadataPollTimer);
+    metadataPollTimer = null;
+    if (state.metadataEnriching && currentPage === 'stats') {
+      metadataPollTimer = setTimeout(fetchState, 2500);
+    }
   }
 
   function render(state) {
@@ -2219,6 +2599,15 @@
     titleEl.value = book.title;
     if (book.author) authorEl.value = book.author;
     setLookupMeta(ctx, { pageCount: book.pageCount || null, coverUrl: book.coverUrl || null });
+    if (ctx === 'hist') {
+      fillHistMetadataFields({
+        genres: histGenres,
+        publicationYear: book.publicationYear || document.getElementById('hist-year').value,
+        originalLanguage: book.originalLanguage || document.getElementById('hist-language').value,
+        authorNationality: book.authorNationality || document.getElementById('hist-nationality').value,
+        authorGender: book.authorGender || document.getElementById('hist-gender').value,
+      });
+    }
   }
 
   function renderLookupChoices(ctx, preview, results) {
@@ -2905,11 +3294,13 @@
 
   function renderHistory(state) {
     const select = document.getElementById('hist-organizer');
-    if (select && state.members?.length) {
+    if (select) {
       const current = select.value;
-      select.innerHTML = state.members.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
-      if (current && state.members.includes(current)) select.value = current;
+      const names = [...(state.members || []), 'Andere'];
+      select.innerHTML = names.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+      if (current && names.includes(current)) select.value = current;
     }
+    populateHistGenreSelect();
     const history = (state.history || []).slice().sort((a, b) => b.date.localeCompare(a.date));
     const list = document.getElementById('hist-list');
     const empty = document.getElementById('hist-empty');
@@ -2929,11 +3320,12 @@
         ? new Date(entry.date + 'T12:00:00').toLocaleDateString('nl-NL', { year: 'numeric', month: 'short', day: 'numeric' })
         : '';
       const ratingsJson = JSON.stringify(entry.ratings || {}).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+      const genresText = Array.isArray(book.genres) ? book.genres.join(', ') : (book.genres || '');
       return `<div class="hist-item${isCurrent ? ' hist-item-current' : ''}">
         <div class="hist-item-header">
           <div class="hist-date-heading">☑ ${dateStr}</div>
           <div class="hist-actions">
-            <button class="book-info-btn" data-info-title="${esc(book.title||'')}" data-info-author="${esc(book.author||'')}" data-info-cover="${esc(book.coverUrl||'')}" data-info-pages="${book.pageCount||''}" data-info-ratings="${ratingsJson}">i</button>
+            <button class="book-info-btn" data-info-hist-id="${esc(entry.id)}" data-info-title="${esc(book.title||'')}" data-info-author="${esc(book.author||'')}" data-info-cover="${esc(book.coverUrl||'')}" data-info-pages="${book.pageCount||''}" data-info-ratings="${ratingsJson}" data-info-genres="${esc(genresText)}" data-info-year="${book.publicationYear||''}" data-info-language="${esc(book.originalLanguage||'')}" data-info-nationality="${esc(book.authorNationality||'')}" data-info-gender="${esc(book.authorGender||'')}">i</button>
             <button class="book-info-btn hist-rate-btn" data-rate-hist="${esc(entry.id)}" title="Beoordelen">★</button>
             <button class="hist-edit-btn" data-edit-hist="${esc(entry.id)}" title="Bewerken">✏️</button>
             <button class="hist-remove-btn" data-remove-hist="${esc(entry.id)}" title="Verwijderen">&times;</button>
@@ -3117,6 +3509,283 @@
     window.addEventListener('blur', onBlur);
   });
 
+  // ── Statistics ─────────────────────────────────────────────────────────────
+
+  let excludedGenres = new Set();
+
+  function renderPublicationTimeline(el, finished) {
+    if (!el) return;
+    const dated = finished.filter(e => Number(e.book?.publicationYear) > 0);
+    const missing = finished.length - dated.length;
+    const missingText = missing ? `<p class="stats-note">Nog geen publicatiejaar voor ${missing} boek${missing === 1 ? '' : 'en'}.</p>` : '';
+    if (!dated.length) {
+      el.innerHTML = '<p class="stats-empty">Nog geen publicatiejaren bekend.</p>' + missingText;
+      return;
+    }
+    dated.sort((a, b) =>
+      Number(a.book.publicationYear) - Number(b.book.publicationYear) ||
+      (a.book.title || '').localeCompare(b.book.title || '', 'nl')
+    );
+    el.innerHTML = `<div class="pub-timeline">${dated.map(e => {
+      const b = e.book || {};
+      return `<div class="pub-timeline-item">
+        <span class="pub-timeline-year">${Number(b.publicationYear)}</span>
+        <span class="pub-timeline-info">
+          <span class="pub-timeline-title">${esc(b.title || '')}</span>
+          ${b.author ? `<span class="pub-timeline-author">${esc(b.author)}</span>` : ''}
+        </span>
+      </div>`;
+    }).join('')}</div>` + missingText;
+  }
+
+  function renderGenreStats(el, finished) {
+    if (!el) return;
+    const counts = new Map();
+    let missing = 0;
+    finished.forEach(e => {
+      const genres = Array.isArray(e.book?.genres) ? e.book.genres : [];
+      if (!genres.length) { missing++; return; }
+      const seen = new Set();
+      genres.forEach(raw => {
+        const label = String(raw || '').trim();
+        if (!label) return;
+        const key = label.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        if (!counts.has(key)) counts.set(key, { label, value: 0 });
+        counts.get(key).value++;
+      });
+    });
+    const missingText = missing ? `<p class="stats-note">Nog geen genres voor ${missing} boek${missing === 1 ? '' : 'en'}.</p>` : '';
+    if (!counts.size) {
+      el.innerHTML = '<p class="stats-empty">Nog geen genres beschikbaar.</p>' + missingText;
+      return;
+    }
+    const all = [...counts.entries()].sort((a, b) => b[1].value - a[1].value || a[1].label.localeCompare(b[1].label, 'nl'));
+    const filters = all.map(([key, info]) => {
+      const excluded = excludedGenres.has(key);
+      return `<button type="button" class="genre-filter-chip${excluded ? ' excluded' : ''}" data-genre-toggle="${esc(key)}" aria-pressed="${!excluded}">${esc(info.label)} (${info.value})</button>`;
+    }).join('');
+    const included = all.filter(([key]) => !excludedGenres.has(key));
+    let bars;
+    if (!included.length) {
+      bars = '<p class="stats-empty">Geen genres geselecteerd om te vergelijken.</p>';
+    } else {
+      const max = Math.max(...included.map(([, info]) => info.value));
+      const totalBooks = finished.length;
+      bars = included.map(([, info]) => {
+        const pctBooks = totalBooks ? Math.round((info.value / totalBooks) * 100) : 0;
+        return `<div class="stats-org-row">
+          <span class="stats-org-name">${esc(info.label)}</span>
+          <span class="stats-org-bar-track"><span class="stats-org-bar-fill" style="width:${(info.value / max) * 100}%"></span></span>
+          <span class="stats-org-count">${info.value} (${pctBooks}%)</span>
+        </div>`;
+      }).join('');
+    }
+    el.innerHTML = `<p class="genre-filter-hint">Klik op een genre om het uit te sluiten van de vergelijking.</p>
+      <div class="genre-filter-list">${filters}</div>
+      <div class="stats-organizers">${bars}</div>${missingText}`;
+  }
+
+  function renderPieChart(el, entries, missingText) {
+    if (!el) return;
+    const items = entries.filter(e => e.value > 0).sort((a, b) => b.value - a.value);
+    const total = items.reduce((sum, e) => sum + e.value, 0);
+    if (!total) {
+      el.innerHTML = '<p class="stats-empty">Nog geen gegevens beschikbaar.</p>';
+      return;
+    }
+    let acc = 0;
+    const stops = items.map((e, i) => {
+      const start = (acc / total) * 360;
+      acc += e.value;
+      const end = (acc / total) * 360;
+      return `${PIE_COLORS[i % PIE_COLORS.length]} ${start.toFixed(2)}deg ${end.toFixed(2)}deg`;
+    }).join(', ');
+    const legend = items.map((e, i) => {
+      const pct = Math.round((e.value / total) * 100);
+      return `<div class="pie-legend-item">
+        <span class="pie-dot" style="background:${PIE_COLORS[i % PIE_COLORS.length]}"></span>
+        <span class="pie-legend-label">${esc(e.label)}</span>
+        <span class="pie-legend-value">${e.value} (${pct}%)</span>
+      </div>`;
+    }).join('');
+    el.innerHTML = `<div class="pie-chart">
+      <div class="pie" style="background:conic-gradient(${stops})"></div>
+      <div class="pie-legend">${legend}</div>
+    </div>` + (missingText ? `<p class="stats-note">${esc(missingText)}</p>` : '');
+  }
+
+  function geoRingPath(ring) {
+    return ring.map((pt, i) => `${i ? 'L' : 'M'}${(pt[0] + 180).toFixed(1)} ${(90 - pt[1]).toFixed(1)}`).join(' ') + ' Z';
+  }
+
+  function geoFeaturePath(geometry) {
+    if (!geometry) return '';
+    if (geometry.type === 'Polygon') return geometry.coordinates.map(geoRingPath).join(' ');
+    if (geometry.type === 'MultiPolygon') return geometry.coordinates.map(poly => poly.map(geoRingPath).join(' ')).join(' ');
+    return '';
+  }
+
+  function renderWorldMap(el, countryCounts, missingNat) {
+    if (!el) return;
+    if (!worldGeo) {
+      el.innerHTML = '<p class="stats-empty">Kaart laden…</p>';
+      return;
+    }
+    const maxCount = Math.max(1, ...Object.values(countryCounts));
+    const paths = worldGeo.features.map(f => {
+      const count = countryCounts[f.code] || 0;
+      const label = countryLabel(f.code) || f.name || f.code;
+      const opacity = count ? 0.35 + 0.55 * Math.min(1, count / maxCount) : 0;
+      const style = count ? `fill: var(--gold); fill-opacity: ${opacity.toFixed(2)};` : '';
+      return `<path class="world-country${count ? ' has-data' : ''}" d="${geoFeaturePath({ type: f.type, coordinates: f.coordinates })}" style="${style}"><title>${esc(label)}${count ? `: ${count} boek${count === 1 ? '' : 'en'}` : ''}</title></path>`;
+    }).join('');
+    const legendItems = Object.entries(countryCounts)
+      .filter(([, count]) => count > 0)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([code, count]) => `<span class="map-legend-item"><span class="map-legend-dot"></span>${esc(countryLabel(code) || code)} <span class="map-legend-count">(${count})</span></span>`)
+      .join('');
+    el.innerHTML = `<div class="world-map-wrap"><svg class="world-map" viewBox="0 0 360 180" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Wereldkaart met auteursnationaliteiten">${paths}</svg></div>
+      <div class="map-legend">${legendItems || '<span class="stats-empty">Nog geen nationaliteiten bekend.</span>'}</div>
+      ${missingNat ? `<p class="stats-note">Nog geen nationaliteit voor ${missingNat} boek${missingNat === 1 ? '' : 'en'}.</p>` : ''}`;
+  }
+
+  function renderStatistics(state) {
+    if (currentPage !== 'stats') return;
+    const sorted = (state.history || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const finished = sorted.slice(1);
+
+    const totalPages = finished.reduce((sum, e) => {
+      const pages = Number(e.book?.pageCount);
+      return sum + (Number.isFinite(pages) && pages > 0 ? pages : 0);
+    }, 0);
+    document.getElementById('stat-total-pages').textContent = totalPages.toLocaleString('nl-NL');
+
+    const withPages = finished.filter(e => Number(e.book?.pageCount) > 0);
+    if (withPages.length) {
+      const longest = withPages.reduce((a, b) => Number(b.book.pageCount) > Number(a.book.pageCount) ? b : a);
+      const shortest = withPages.reduce((a, b) => Number(b.book.pageCount) < Number(a.book.pageCount) ? b : a);
+      document.getElementById('stat-longest').textContent = longest.book?.title || '-';
+      document.getElementById('stat-longest-sub').textContent = `${longest.book?.author ? longest.book.author + ' · ' : ''}${Number(longest.book.pageCount).toLocaleString('nl-NL')} pagina's`;
+      document.getElementById('stat-shortest').textContent = shortest.book?.title || '-';
+      document.getElementById('stat-shortest-sub').textContent = `${shortest.book?.author ? shortest.book.author + ' · ' : ''}${Number(shortest.book.pageCount).toLocaleString('nl-NL')} pagina's`;
+    } else {
+      document.getElementById('stat-longest').textContent = '-';
+      document.getElementById('stat-longest-sub').textContent = '';
+      document.getElementById('stat-shortest').textContent = '-';
+      document.getElementById('stat-shortest-sub').textContent = '';
+    }
+
+    renderGenreStats(document.getElementById('stats-genres'), finished);
+
+    const genderCounts = {};
+    let missingGender = 0;
+    finished.forEach(e => {
+      const key = String(e.book?.authorGender || '').trim().toLowerCase();
+      if (!key) { missingGender++; return; }
+      const label = GENDER_LABELS[key] || 'Anders';
+      genderCounts[label] = (genderCounts[label] || 0) + 1;
+    });
+    renderPieChart(
+      document.getElementById('stats-gender-chart'),
+      Object.entries(genderCounts).map(([label, value]) => ({ label, value })),
+      missingGender ? `Nog geen gender bekend voor ${missingGender} boek${missingGender === 1 ? '' : 'en'}.` : ''
+    );
+
+    const languageCounts = new Map();
+    let missingLanguage = 0;
+    finished.forEach(e => {
+      const raw = String(e.book?.originalLanguage || '').trim();
+      if (!raw) { missingLanguage++; return; }
+      const key = raw.toLowerCase();
+      if (!languageCounts.has(key)) languageCounts.set(key, { label: raw, value: 0 });
+      languageCounts.get(key).value++;
+    });
+    renderPieChart(
+      document.getElementById('stats-language-chart'),
+      [...languageCounts.values()],
+      missingLanguage ? `Nog geen taal bekend voor ${missingLanguage} boek${missingLanguage === 1 ? '' : 'en'}.` : ''
+    );
+
+    renderPublicationTimeline(document.getElementById('stats-timeline'), finished);
+
+    const countryCounts = {};
+    let missingNationality = 0;
+    finished.forEach(e => {
+      const raw = String(e.book?.authorNationality || '').trim();
+      if (!raw) { missingNationality++; return; }
+      const code = normalizeCountryCode(raw);
+      if (!code) { missingNationality++; return; }
+      countryCounts[code] = (countryCounts[code] || 0) + 1;
+    });
+    renderWorldMap(document.getElementById('stats-world-map'), countryCounts, missingNationality);
+  }
+
+  function populateHistGenreSelect() {
+    const sel = document.getElementById('hist-genre-select');
+    if (!sel) return;
+    const seen = new Set();
+    const list = [];
+    (window._lastState?.history || []).forEach(entry => {
+      const genres = Array.isArray(entry.book?.genres) ? entry.book.genres : [];
+      genres.forEach(raw => {
+        const name = String(raw || '').trim();
+        if (!name) return;
+        const key = name.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        list.push(name);
+      });
+    });
+    list.sort((a, b) => a.localeCompare(b, 'nl'));
+    const selected = new Set(histGenres.map(g => g.toLowerCase()));
+    sel.innerHTML = '<option value="">Kies bestaand genre…</option>' +
+      list.filter(name => !selected.has(name.toLowerCase())).map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
+    sel.value = '';
+  }
+
+  function renderHistGenreTags() {
+    const wrap = document.getElementById('hist-genre-tags');
+    if (!wrap) return;
+    wrap.innerHTML = histGenres.map(name =>
+      `<span class="genre-tag">${esc(name)}<button type="button" data-remove-hist-genre="${esc(name)}" aria-label="Verwijder genre">&times;</button></span>`
+    ).join('');
+    populateHistGenreSelect();
+  }
+
+  function addHistGenre(raw) {
+    const parts = String(raw || '').split(/[,;]/).map(s => s.trim().replace(/\s+/g, ' ')).filter(Boolean);
+    parts.forEach(name => {
+      if (!histGenres.some(g => g.toLowerCase() === name.toLowerCase())) histGenres.push(name);
+    });
+    renderHistGenreTags();
+  }
+
+  function fillHistMetadataFields(book) {
+    const b = book || {};
+    const rawGenres = Array.isArray(b.genres) ? b.genres : (typeof b.genres === 'string' ? b.genres.split(/[,;]/) : []);
+    histGenres = [];
+    rawGenres.forEach(raw => {
+      const name = String(raw || '').trim();
+      if (name && !histGenres.some(g => g.toLowerCase() === name.toLowerCase())) histGenres.push(name);
+    });
+    renderHistGenreTags();
+    document.getElementById('hist-year').value = b.publicationYear || '';
+    document.getElementById('hist-language').value = b.originalLanguage || '';
+    setCountrySelectValue(b.authorNationality || '');
+    document.getElementById('hist-gender').value = ['male', 'female', 'non-binary', 'other'].includes(b.authorGender) ? b.authorGender : '';
+  }
+
+  document.getElementById('stats-genres').addEventListener('click', e => {
+    const btn = e.target.closest('[data-genre-toggle]');
+    if (!btn) return;
+    const key = btn.dataset.genreToggle;
+    if (excludedGenres.has(key)) excludedGenres.delete(key);
+    else excludedGenres.add(key);
+    if (window._lastState) renderStatistics(window._lastState);
+  });
+
   function resetHistForm() {
     editingHistId = null;
     histMeta = {};
@@ -3124,6 +3793,7 @@
     document.getElementById('hist-organizer').selectedIndex = 0;
     document.getElementById('hist-title').value = '';
     document.getElementById('hist-author').value = '';
+    fillHistMetadataFields({});
     document.getElementById('hist-preview').style.display = 'none';
     document.getElementById('hist-error').style.display = 'none';
     document.getElementById('hist-submit-btn').textContent = 'Item toevoegen';
@@ -3150,6 +3820,34 @@
     document.getElementById('hist-submit-btn').textContent = 'Item toevoegen';
   });
 
+  document.getElementById('hist-genre-add-btn').addEventListener('click', () => {
+    const input = document.getElementById('hist-genre-input');
+    addHistGenre(input.value);
+    input.value = '';
+    input.focus();
+  });
+
+  document.getElementById('hist-genre-input').addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const input = e.target;
+    addHistGenre(input.value);
+    input.value = '';
+  });
+
+  document.getElementById('hist-genre-select').addEventListener('change', e => {
+    if (!e.target.value) return;
+    addHistGenre(e.target.value);
+  });
+
+  document.getElementById('hist-genre-tags').addEventListener('click', e => {
+    const btn = e.target.closest('[data-remove-hist-genre]');
+    if (!btn) return;
+    const name = btn.dataset.removeHistGenre;
+    histGenres = histGenres.filter(g => g !== name);
+    renderHistGenreTags();
+  });
+
   document.getElementById('hist-submit-btn').addEventListener('click', async () => {
     const date = document.getElementById('hist-date').value;
     const organizer = document.getElementById('hist-organizer').value.trim();
@@ -3162,7 +3860,18 @@
     if (!organizer) { errEl.textContent = 'Selecteer een organisator.'; errEl.style.display = 'block'; return; }
     if (!title) { errEl.textContent = 'Voer de boektitel in.'; errEl.style.display = 'block'; return; }
 
-    const body = { date, organizer, book: { title, author, ...histMeta } };
+    const genres = histGenres.slice();
+    const yearRaw = document.getElementById('hist-year').value.trim();
+    const yearNum = Number(yearRaw);
+    const publicationYear = yearRaw && Number.isFinite(yearNum) ? Math.trunc(yearNum) : null;
+    const originalLanguage = document.getElementById('hist-language').value.trim();
+    const authorNationality = document.getElementById('hist-nationality').value.trim();
+    const authorGender = document.getElementById('hist-gender').value.trim();
+    const body = {
+      date,
+      organizer,
+      book: { title, author, ...histMeta, genres, publicationYear, originalLanguage, authorNationality, authorGender },
+    };
     const url = editingHistId ? `/api/history/${editingHistId}` : '/api/history';
     const method = editingHistId ? 'PUT' : 'POST';
 
@@ -3199,9 +3908,18 @@
       editingHistId = id;
       histMeta = { pageCount: entry.book?.pageCount || null, coverUrl: entry.book?.coverUrl || null };
       document.getElementById('hist-date').value = entry.date || '';
-      document.getElementById('hist-organizer').value = entry.organizer || '';
+      const orgSelect = document.getElementById('hist-organizer');
+      orgSelect.value = entry.organizer || '';
+      if (entry.organizer && orgSelect.value !== entry.organizer) {
+        const opt = document.createElement('option');
+        opt.value = entry.organizer;
+        opt.textContent = entry.organizer;
+        orgSelect.appendChild(opt);
+        orgSelect.value = entry.organizer;
+      }
       document.getElementById('hist-title').value = entry.book?.title || '';
       document.getElementById('hist-author').value = entry.book?.author || '';
+      fillHistMetadataFields(entry.book || {});
       document.getElementById('hist-preview').style.display = 'none';
       document.getElementById('hist-error').style.display = 'none';
       document.getElementById('hist-submit-btn').textContent = 'Wijzigingen opslaan';
@@ -3417,12 +4135,17 @@
     document.getElementById('wishlist-panel').style.display = page === 'wishlist' ? '' : 'none';
     document.getElementById('history-panel').style.display = page === 'history' ? '' : 'none';
     document.getElementById('ranking-panel').style.display = page === 'ranking' ? '' : 'none';
+    document.getElementById('stats-panel').style.display = page === 'stats' ? '' : 'none';
     document.getElementById('organizer-panel').style.display = page === 'organizer' ? '' : 'none';
     document.getElementById('meeting-panel').style.display = page === 'meeting' ? '' : 'none';
     navMenu.querySelectorAll('.nav-item').forEach(item => {
       item.classList.toggle('active', item.dataset.nav === page);
     });
     if (page !== 'home') stopPolling();
+    if (page !== 'stats') {
+      clearTimeout(metadataPollTimer);
+      metadataPollTimer = null;
+    }
     fetchState();
     closeNav();
   }
@@ -3709,6 +4432,25 @@
     return `<span class="star-display" aria-label="${esc(label)} van 5 sterren"><span class="star-display-bg">★★★★★</span><span class="star-display-fill" style="width:${pct}%">★★★★★</span></span><span class="star-display-num">${esc(label)}</span>`;
   }
 
+  function renderBookModalDetails(meta) {
+    const el = document.getElementById('book-modal-details');
+    if (!el) return;
+    const rawGenres = meta.genres;
+    const genres = Array.isArray(rawGenres)
+      ? rawGenres.filter(Boolean)
+      : rawGenres ? String(rawGenres).split(',').map(s => s.trim()).filter(Boolean) : [];
+    const rows = [
+      ['Genres', genres.length ? genres.join(', ') : 'Onbekend'],
+      ['Publicatiejaar', meta.publicationYear || 'Onbekend'],
+      ['Oorspronkelijke taal', meta.originalLanguage || 'Onbekend'],
+      ['Auteursnationaliteit', meta.authorNationality ? countryLabel(meta.authorNationality) : 'Onbekend'],
+      ['Auteursgender', meta.authorGender ? genderLabel(meta.authorGender) : 'Onbekend'],
+    ];
+    el.innerHTML = rows.map(([label, value]) =>
+      `<div class="book-modal-detail"><span class="book-modal-detail-label">${esc(label)}</span><span class="book-modal-detail-value">${esc(String(value))}</span></div>`
+    ).join('');
+  }
+
   function openBookModal(book) {
     const overlay = document.getElementById('book-modal-overlay');
     document.getElementById('book-modal-title').textContent = book.title || '';
@@ -3719,17 +4461,44 @@
       ? `<img class="book-modal-cover" src="${esc(book.coverUrl)}" alt="" />`
       : `<div class="book-modal-cover-placeholder">📖</div>`;
 
+    renderBookModalDetails(book);
     const descEl = document.getElementById('book-modal-description');
-    if (book.description) {
-      descEl.textContent = book.description;
-    } else {
-      descEl.innerHTML = '<span class="book-modal-loading">Beschrijving ophalen…</span>';
+    const hasGenres = Array.isArray(book.genres) ? book.genres.length > 0 : !!book.genres;
+    const missingMeta = !hasGenres || !book.publicationYear || !book.originalLanguage || !book.authorNationality || !book.authorGender;
+    if (book.description) descEl.textContent = book.description;
+    else descEl.innerHTML = '<span class="book-modal-loading">Beschrijving ophalen…</span>';
+
+    if (!book.description || missingMeta) {
       const params = new URLSearchParams({ title: book.title });
       if (book.author) params.set('author', book.author);
       fetch(`/api/lookup?${params}`)
         .then(r => r.json())
-        .then(data => { descEl.textContent = data.description || 'Geen beschrijving beschikbaar.'; })
-        .catch(() => { descEl.textContent = 'Beschrijving kon niet geladen worden.'; });
+        .then(data => {
+          if (!book.description) descEl.textContent = data.description || 'Geen beschrijving beschikbaar.';
+          renderBookModalDetails({
+            ...book,
+            genres: hasGenres ? book.genres : (data.genres || []),
+            publicationYear: book.publicationYear || data.publicationYear || null,
+            originalLanguage: book.originalLanguage || data.originalLanguage || '',
+            authorNationality: book.authorNationality || data.authorNationality || '',
+            authorGender: book.authorGender || data.authorGender || '',
+          });
+          if (book.histId && missingMeta) {
+            fetch(`/api/history/${book.histId}/metadata`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                publicationYear: data.publicationYear || null,
+                originalLanguage: data.originalLanguage || '',
+                authorNationality: data.authorNationality || '',
+                authorGender: data.authorGender || '',
+              }),
+            }).catch(() => {});
+          }
+        })
+        .catch(() => {
+          if (!book.description) descEl.textContent = 'Beschrijving kon niet geladen worden.';
+        });
     }
 
     const ratingsEl = document.getElementById('book-modal-ratings');
@@ -3767,11 +4536,17 @@
     let ratings = {};
     try { ratings = JSON.parse(btn.dataset.infoRatings || '{}'); } catch (_) {}
     openBookModal({
+      histId: btn.dataset.infoHistId || '',
       title: btn.dataset.infoTitle,
       author: btn.dataset.infoAuthor || '',
       coverUrl: btn.dataset.infoCover || null,
       pageCount: btn.dataset.infoPages ? parseInt(btn.dataset.infoPages) : null,
       ratings,
+      genres: btn.dataset.infoGenres ? btn.dataset.infoGenres.split(',').map(s => s.trim()).filter(Boolean) : [],
+      publicationYear: btn.dataset.infoYear ? parseInt(btn.dataset.infoYear, 10) : null,
+      originalLanguage: btn.dataset.infoLanguage || '',
+      authorNationality: btn.dataset.infoNationality || '',
+      authorGender: btn.dataset.infoGender || '',
     });
   });
 
