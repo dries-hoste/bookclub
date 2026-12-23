@@ -1191,6 +1191,7 @@
 
     /* ── History panel ── */
     #history-panel,
+    #ranking-panel,
     #meeting-panel {
       max-width: 760px;
       margin: 0 auto;
@@ -1297,6 +1298,65 @@
     .hist-item-current {
       border-color: var(--gold);
       background: var(--muted-gold);
+    }
+
+    /* ── Ranking panel ── */
+    body.ranking-dragging { user-select: none; cursor: grabbing; }
+    .rank-hint { font-size: 0.82rem; color: var(--gray); margin: 0 0 0.75rem; }
+    .rank-list { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem; }
+    .rank-item {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.55rem 0.75rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--paper);
+      transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+    }
+    .rank-item.dragging {
+      border-color: var(--gold);
+      background: var(--muted-gold);
+      box-shadow: var(--shadow-sm);
+      position: relative;
+      z-index: 2;
+      user-select: none;
+      transform: scale(1.01);
+    }
+    .rank-handle {
+      background: none;
+      border: none;
+      color: var(--gray);
+      cursor: grab;
+      font-size: 1.15rem;
+      line-height: 1;
+      padding: 0.35rem 0.15rem;
+      touch-action: none;
+      user-select: none;
+      flex-shrink: 0;
+    }
+    .rank-handle:active { cursor: grabbing; }
+    .rank-handle:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+    .rank-position {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--mid-brown);
+      min-width: 1.5rem;
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .rank-cover { width: 34px; height: 50px; object-fit: cover; border-radius: 3px; flex-shrink: 0; }
+    .rank-cover-placeholder { width: 34px; height: 50px; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; flex-shrink: 0; }
+    .rank-info { flex: 1; min-width: 0; }
+    .rank-book-title { font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rank-book-author { font-size: 0.78rem; color: var(--gray); margin-top: 0.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rank-meta { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.25rem; font-size: 0.72rem; color: var(--gray); }
+    .rank-rating { display: inline-flex; align-items: center; gap: 0.3rem; }
+    .rank-rating .star-display { font-size: 0.82rem; }
+    @media (max-width: 600px) {
+      .rank-item { gap: 0.45rem; padding: 0.5rem; }
+      .rank-position { min-width: 1.1rem; font-size: 1rem; }
     }
 
     /* ── Hamburger ── */
@@ -1430,6 +1490,20 @@
     #organizer-panel-inner { padding: 1.5rem 1.25rem; }
     .org-heading { font-family: 'Playfair Display', Georgia, serif; font-size: 1.4rem; font-weight: 700; color: var(--brown); margin-bottom: 0.25rem; }
     .org-subtitle { font-size: 0.85rem; color: var(--gray); margin-bottom: 1.25rem; }
+    .org-last-spin {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.35rem 0.75rem;
+      padding: 0.55rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--paper);
+      font-size: 0.82rem;
+      color: var(--gray);
+      margin-bottom: 1rem;
+    }
+    .org-last-spin .link-btn { font-size: 0.82rem; }
     .org-members-grid { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.25rem; }
     .org-chip {
       padding: 0.35rem 0.85rem;
@@ -1500,6 +1574,7 @@
   <button class="nav-item active" data-nav="home">Kies het volgende boek</button>
   <button class="nav-item" data-nav="wishlist">Verlanglijst</button>
   <button class="nav-item" data-nav="history">Geschiedenis</button>
+  <button class="nav-item" data-nav="ranking">Ranglijst</button>
   <button class="nav-item" data-nav="organizer">Organisator kiezen</button>
   <button class="nav-item" data-nav="meeting">Volgende meeting</button>
   <button class="nav-item" data-nav="logout">Uitloggen</button>
@@ -1827,6 +1902,17 @@
   </div>
 </section>
 
+<section id="ranking-panel" style="display:none">
+  <div class="wishlist-inner">
+    <div class="wishlist-header">
+      <h3 class="wishlist-title">Ranglijst</h3>
+    </div>
+    <p class="rank-hint">Sleep de boeken om jullie volgorde aan te passen. Het boek dat jullie nu lezen staat hier nog niet tussen.</p>
+    <div id="ranking-list" class="rank-list"></div>
+    <p id="ranking-empty" class="wl-empty" style="display:none">Nog geen gelezen boeken om te rangschikken.</p>
+  </div>
+</section>
+
 <section id="meeting-panel" style="display:none">
   <div class="card">
     <h2 style="font-family:'Playfair Display',serif;font-size:1.3rem;font-weight:700;margin-bottom:1.5rem">Volgende meeting</h2>
@@ -1861,6 +1947,10 @@
   <div id="organizer-panel-inner">
     <h2 class="org-heading">Organisator kiezen</h2>
     <p class="org-subtitle">Selecteer wie in aanmerking komt en draai het wiel.</p>
+    <div id="org-last-spin" class="org-last-spin" style="display:none">
+      <span id="org-last-spin-text"></span>
+      <button type="button" class="link-btn" id="org-select-last-btn">Selecteer deze mensen opnieuw</button>
+    </div>
     <div id="org-members-grid" class="org-members-grid"></div>
     <button id="org-spin-btn" class="btn btn-gold org-spin-btn" disabled>Draai het wiel</button>
     <div id="org-wheel-wrap" class="org-wheel-wrap" style="display:none">
@@ -2007,9 +2097,11 @@
     window._lastState = state;
     renderWishlist(state);
     renderHistory(state);
+    renderRanking(state);
     renderCurrentBook(state);
     renderMeeting(state);
     if (state.members?.length) renderOrgMembers(state.members);
+    renderLastWheel(state);
     render(state);
   }
 
@@ -2865,6 +2957,166 @@
     list.innerHTML = currentSection + pastSection;
   }
 
+  // ── Ranking ────────────────────────────────────────────────────────────────
+
+  let draggingRankRow = null;
+
+  function renderRanking(state) {
+    const list = document.getElementById('ranking-list');
+    const empty = document.getElementById('ranking-empty');
+    if (!list || draggingRankRow) return;
+
+    const history = (state.history || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const currentEntry = history[0];
+    const byId = new Map(history.map(e => [e.id, e]));
+    const seen = new Set();
+    const ranked = [];
+
+    (state.ranking || []).forEach(id => {
+      if (seen.has(id)) return;
+      const entry = byId.get(id);
+      if (entry && entry !== currentEntry) {
+        seen.add(id);
+        ranked.push(entry);
+      }
+    });
+    history.forEach(entry => {
+      if (entry !== currentEntry && entry.id && !seen.has(entry.id)) {
+        seen.add(entry.id);
+        ranked.push(entry);
+      }
+    });
+
+    if (!ranked.length) {
+      list.innerHTML = '';
+      empty.style.display = 'block';
+      return;
+    }
+    empty.style.display = 'none';
+    list.innerHTML = ranked.map((entry, i) => {
+      const book = entry.book || {};
+      const coverHtml = book.coverUrl
+        ? `<img class="rank-cover" src="${esc(book.coverUrl)}" alt="" />`
+        : `<div class="rank-cover-placeholder">📖</div>`;
+      const dateStr = entry.date
+        ? new Date(entry.date + 'T12:00:00').toLocaleDateString('nl-NL', { year: 'numeric', month: 'short', day: 'numeric' })
+        : '';
+      const values = Object.values(entry.ratings || {}).map(Number).filter(Number.isFinite);
+      const avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+      const avgLabel = avg == null ? '' : avg.toLocaleString('nl-NL', { maximumFractionDigits: 2 });
+      const ratingHtml = avg == null
+        ? 'Nog geen beoordelingen'
+        : `<span class="star-display" aria-label="Gemiddelde ${esc(avgLabel)} van 5 sterren"><span class="star-display-bg">★★★★★</span><span class="star-display-fill" style="width:${(avg / 5) * 100}%">★★★★★</span></span><span class="star-display-num">${esc(avgLabel)}</span>`;
+      return `<div class="rank-item" data-rank-id="${esc(entry.id)}">
+        <button type="button" class="rank-handle" aria-label="Sleep om ${esc(book.title || '')} te verplaatsen" title="Sleep om te verplaatsen">⋮⋮</button>
+        <span class="rank-position">${i + 1}</span>
+        ${coverHtml}
+        <div class="rank-info">
+          <div class="rank-book-title">${esc(book.title || '')}</div>
+          ${book.author ? `<div class="rank-book-author">${esc(book.author)}</div>` : ''}
+          <div class="rank-meta">
+            <span class="rank-rating">${ratingHtml}</span>
+            ${dateStr ? `<span class="rank-date">📅 ${esc(dateStr)}</span>` : ''}
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function updateRankingPositions() {
+    document.querySelectorAll('#ranking-list .rank-item').forEach((el, i) => {
+      const pos = el.querySelector('.rank-position');
+      if (pos) pos.textContent = String(i + 1);
+    });
+  }
+
+  function rankingOrderFromDom() {
+    return [...document.querySelectorAll('#ranking-list .rank-item')].map(el => el.dataset.rankId);
+  }
+
+  async function saveRankingOrder() {
+    const order = rankingOrderFromDom();
+    const res = await fetch('/api/ranking', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ order }),
+    });
+    if (res.ok && window._lastState) {
+      const data = await res.json().catch(() => ({}));
+      if (Array.isArray(data.ranking)) window._lastState.ranking = data.ranking;
+    }
+    fetchState();
+  }
+
+  const rankingListEl = document.getElementById('ranking-list');
+  rankingListEl.addEventListener('pointerdown', e => {
+    const handle = e.target.closest('.rank-handle');
+    if (!handle) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    const row = handle.closest('.rank-item');
+    if (!row || draggingRankRow) return;
+    e.preventDefault();
+    const pointerId = e.pointerId;
+    const initialOrder = rankingOrderFromDom();
+    draggingRankRow = row;
+    row.classList.add('dragging');
+    document.body.classList.add('ranking-dragging');
+    try { handle.setPointerCapture(pointerId); } catch {}
+
+    let finished = false;
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      window.removeEventListener('mouseup', onEnd);
+      window.removeEventListener('blur', onBlur);
+      try { handle.releasePointerCapture(pointerId); } catch {}
+      row.classList.remove('dragging');
+      document.body.classList.remove('ranking-dragging');
+      draggingRankRow = null;
+    };
+
+    const onMove = ev => {
+      if (finished || (ev.pointerId !== undefined && ev.pointerId !== pointerId)) return;
+      if (ev.cancelable) ev.preventDefault();
+      const siblings = [...rankingListEl.querySelectorAll('.rank-item:not(.dragging)')];
+      let insertBeforeEl = null;
+      for (const sib of siblings) {
+        const rect = sib.getBoundingClientRect();
+        if (ev.clientY < rect.top + rect.height / 2) {
+          insertBeforeEl = sib;
+          break;
+        }
+      }
+      if (insertBeforeEl) rankingListEl.insertBefore(row, insertBeforeEl);
+      else rankingListEl.appendChild(row);
+      updateRankingPositions();
+    };
+
+    const onEnd = async ev => {
+      if (finished) return;
+      if (ev && ev.pointerId !== undefined && ev.pointerId !== pointerId) return;
+      finished = true;
+      cleanup();
+      updateRankingPositions();
+      const finalOrder = rankingOrderFromDom();
+      if (finalOrder.join('|') === initialOrder.join('|')) {
+        renderRanking(window._lastState || {});
+      } else {
+        await saveRankingOrder();
+      }
+    };
+
+    const onBlur = () => { onEnd(); };
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    window.addEventListener('mouseup', onEnd);
+    window.addEventListener('blur', onBlur);
+  });
+
   function resetHistForm() {
     editingHistId = null;
     histMeta = {};
@@ -3164,6 +3416,7 @@
     document.getElementById('main-content').style.display = page === 'home' ? '' : 'none';
     document.getElementById('wishlist-panel').style.display = page === 'wishlist' ? '' : 'none';
     document.getElementById('history-panel').style.display = page === 'history' ? '' : 'none';
+    document.getElementById('ranking-panel').style.display = page === 'ranking' ? '' : 'none';
     document.getElementById('organizer-panel').style.display = page === 'organizer' ? '' : 'none';
     document.getElementById('meeting-panel').style.display = page === 'meeting' ? '' : 'none';
     navMenu.querySelectorAll('.nav-item').forEach(item => {
@@ -3203,6 +3456,35 @@
   }
 
   let orgSelected = new Set();
+
+  function renderLastWheel(state) {
+    const box = document.getElementById('org-last-spin');
+    const text = document.getElementById('org-last-spin-text');
+    if (!box || !text) return;
+    const names = Array.isArray(state?.lastWheel?.members) ? state.lastWheel.members : [];
+    if (!names.length) {
+      box.style.display = 'none';
+      return;
+    }
+    text.textContent = `Vorige keer op het wiel: ${names.join(', ')}`;
+    box.style.display = 'flex';
+  }
+
+  async function saveLastWheel(names) {
+    try {
+      const res = await fetch('/api/wheel-last', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ members: names }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.lastWheel && window._lastState) {
+        window._lastState.lastWheel = data.lastWheel;
+        renderLastWheel(window._lastState);
+      }
+    } catch {}
+  }
 
   function renderOrgMembers(members) {
     const grid = document.getElementById('org-members-grid');
@@ -3303,6 +3585,7 @@
 
   function spinWheel() {
     const members = Array.from(orgSelected);
+    saveLastWheel(members);
     const n = members.length;
     const targetIndex = Math.floor(Math.random() * n);
     const segAngle = (2 * Math.PI) / n;
@@ -3350,6 +3633,21 @@
     document.getElementById('org-result').style.display = 'none';
     document.getElementById('org-wheel-wrap').style.display = 'none';
     document.getElementById('org-spin-btn').disabled = orgSelected.size < 2;
+  });
+
+  document.getElementById('org-select-last-btn').addEventListener('click', () => {
+    const names = window._lastState?.lastWheel?.members;
+    if (!Array.isArray(names)) return;
+    const wanted = new Set(names);
+    orgSelected = new Set();
+    document.querySelectorAll('#org-members-grid .org-chip').forEach(chip => {
+      const on = wanted.has(chip.dataset.member);
+      chip.classList.toggle('selected', on);
+      if (on) orgSelected.add(chip.dataset.member);
+    });
+    updateSpinBtn();
+    document.getElementById('org-result').style.display = 'none';
+    document.getElementById('org-wheel-wrap').style.display = 'none';
   });
 
   // ── Colour scheme ─────────────────────────────────────────────────────────
@@ -3404,10 +3702,10 @@
     return String(Math.round(Number(value) * 4) / 4);
   }
 
-  function starDisplayHtml(value) {
+  function starDisplayHtml(value, labelOverride) {
     const v = Math.max(0, Math.min(5, Number(value) || 0));
     const pct = (v / 5) * 100;
-    const label = formatRating(v);
+    const label = labelOverride != null ? labelOverride : formatRating(v);
     return `<span class="star-display" aria-label="${esc(label)} van 5 sterren"><span class="star-display-bg">★★★★★</span><span class="star-display-fill" style="width:${pct}%">★★★★★</span></span><span class="star-display-num">${esc(label)}</span>`;
   }
 

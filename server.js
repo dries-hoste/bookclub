@@ -167,19 +167,59 @@ app.use(express.static('public'));
 // ── Storage ────────────────────────────────────────────────────────────────
 
 function defaultState() {
-  return { books: [], expectedVoters: 0, votes: {}, alreadyRead: {}, phase: 'setup', organizer: null, wishlist: [], history: [], concludedAt: null, tieResolved: false, chosenBook: null, meeting: null, revealed: false };
+  return { books: [], expectedVoters: 0, votes: {}, alreadyRead: {}, phase: 'setup', organizer: null, wishlist: [], history: [], ranking: [], lastWheel: null, concludedAt: null, tieResolved: false, chosenBook: null, meeting: null, revealed: false };
+}
+
+function sortHistoryForDisplay(history) {
+  return (history || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}
+
+// Every history entry except the newest one (the current book) is ranked.
+function eligibleHistoryIdsFor(history) {
+  return sortHistoryForDisplay(history).slice(1).filter(e => e && e.id).map(e => e.id);
+}
+
+// Reconcile ranking with history. Entries that newly become eligible
+// (previous current book, or an older entry added/edited later) go to the top.
+function syncRankingFor(data, beforeEligible) {
+  const eligible = eligibleHistoryIdsFor(data.history);
+  const eligibleSet = new Set(eligible);
+  const prev = Array.isArray(data.ranking) ? data.ranking : [];
+  const kept = [];
+  prev.forEach(id => {
+    if (eligibleSet.has(id) && !kept.includes(id)) kept.push(id);
+  });
+
+  let result;
+  if (Array.isArray(beforeEligible)) {
+    const beforeSet = new Set(beforeEligible);
+    const newly = eligible.filter(id => !beforeSet.has(id));
+    const newlySet = new Set(newly);
+    const prevSet = new Set(prev);
+    const keptWithoutNew = kept.filter(id => !newlySet.has(id));
+    const leftovers = eligible.filter(id => !newlySet.has(id) && !prevSet.has(id));
+    result = [...newly, ...keptWithoutNew, ...leftovers];
+  } else {
+    const missing = eligible.filter(id => !kept.includes(id));
+    result = [...kept, ...missing];
+  }
+  data.ranking = result;
+  return result;
 }
 
 function migrate(data) {
   if (!data.alreadyRead) data.alreadyRead = {};
   if (!data.wishlist) data.wishlist = [];
   if (!data.history) data.history = [];
+  if (!Array.isArray(data.ranking)) data.ranking = [];
+  if (!('lastWheel' in data)) data.lastWheel = null;
   if (!('concludedAt' in data)) data.concludedAt = null;
   if (!('tieResolved' in data)) data.tieResolved = false;
   if (!('chosenBook' in data)) data.chosenBook = null;
   if (!('meeting' in data)) data.meeting = null;
   if (!('revealed' in data)) data.revealed = false;
   data.history.forEach(e => { if (!e.ratings) e.ratings = {}; });
+  syncRankingFor(data);
   return data;
 }
 
@@ -498,7 +538,7 @@ app.get('/api/state', (req, res) => {
   const myVote = me && state.votes[me] ? state.votes[me] : null;
   const myAlreadyRead = me && state.alreadyRead[me] ? state.alreadyRead[me] : [];
 
-  const response = { phase: state.phase, books: state.books, expectedVoters: expectedVoterCount(), voteCount, voterNames, allVoted, alreadyReadCounts, alreadyReadNames, organizer: state.organizer || null, wishlist: state.wishlist || [], history: state.history || [], members, tieResolved: state.tieResolved, chosenBook: state.chosenBook, concludedAt: state.concludedAt, meeting: state.meeting || null, myVote, myAlreadyRead, revealed: !!state.revealed };
+  const response = { phase: state.phase, books: state.books, expectedVoters: expectedVoterCount(), voteCount, voterNames, allVoted, alreadyReadCounts, alreadyReadNames, organizer: state.organizer || null, wishlist: state.wishlist || [], history: state.history || [], ranking: state.ranking || [], lastWheel: state.lastWheel || null, members, tieResolved: state.tieResolved, chosenBook: state.chosenBook, concludedAt: state.concludedAt, meeting: state.meeting || null, myVote, myAlreadyRead, revealed: !!state.revealed };
 
   if (allVoted && state.revealed) {
     const voteCounts = {};
@@ -523,7 +563,7 @@ app.post('/api/setup', async (req, res) => {
   const clean = cleanBooks(books);
   if (clean.length < 2) return res.status(400).json({ error: 'Please provide at least 2 valid book titles.' });
   const expectedVoters = Math.max(1, members.length - 1);
-  state = { books: clean, expectedVoters, votes: {}, alreadyRead: {}, phase: 'voting', organizer: state.organizer, wishlist: state.wishlist, history: state.history || [], concludedAt: null, tieResolved: false, chosenBook: null, revealed: false };
+  state = { books: clean, expectedVoters, votes: {}, alreadyRead: {}, phase: 'voting', organizer: state.organizer, wishlist: state.wishlist, history: state.history || [], ranking: state.ranking || [], lastWheel: state.lastWheel || null, concludedAt: null, tieResolved: false, chosenBook: null, revealed: false };
   await saveState();
   res.json({ success: true });
 });
@@ -595,12 +635,14 @@ app.post('/api/reveal', async (req, res) => {
     }
   });
   state.concludedAt = new Date().toISOString().split('T')[0];
+  const beforeRanking = eligibleHistoryIdsFor(state.history);
   if (winners.length === 1) {
     if (!state.history) state.history = [];
     const winner = winners[0];
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     state.history.push({ id, date: state.concludedAt, organizer: state.organizer || '', book: { title: winner.title, author: winner.author, pageCount: winner.pageCount, coverUrl: winner.coverUrl } });
   }
+  syncRankingFor(state, beforeRanking);
 
   state.revealed = true;
   await saveState();
@@ -645,9 +687,11 @@ app.post('/api/resolve-tie', async (req, res) => {
 
   state.tieResolved = true;
   state.chosenBook = { title: chosen.title, author: chosen.author, pageCount: chosen.pageCount, coverUrl: chosen.coverUrl };
+  const beforeRanking = eligibleHistoryIdsFor(state.history);
   if (!state.history) state.history = [];
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   state.history.push({ id, date: state.concludedAt || new Date().toISOString().split('T')[0], organizer: state.organizer || '', book: state.chosenBook });
+  syncRankingFor(state, beforeRanking);
   await saveState();
   res.json({ success: true });
 });
@@ -660,7 +704,9 @@ app.post('/api/history', async (req, res) => {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const entry = { id, date, organizer: organizer.trim(), book: { title: book.title.trim(), author: (book.author || '').trim(), pageCount: book.pageCount || null, coverUrl: book.coverUrl || null } };
   if (!state.history) state.history = [];
+  const beforeRanking = eligibleHistoryIdsFor(state.history);
   state.history.push(entry);
+  syncRankingFor(state, beforeRanking);
   await saveState();
   res.json({ success: true, entry });
 });
@@ -675,7 +721,9 @@ app.put('/api/history/:id', async (req, res) => {
   if (!organizer?.trim()) return res.status(400).json({ error: 'Organizer is required.' });
   if (!book?.title?.trim()) return res.status(400).json({ error: 'Book title is required.' });
   const existingRatings = state.history[idx].ratings || {};
+  const beforeRanking = eligibleHistoryIdsFor(state.history);
   state.history[idx] = { id, date, organizer: organizer.trim(), book: { title: book.title.trim(), author: (book.author || '').trim(), pageCount: book.pageCount || null, coverUrl: book.coverUrl || null }, ratings: existingRatings };
+  syncRankingFor(state, beforeRanking);
   await saveState();
   res.json({ success: true });
 });
@@ -684,10 +732,27 @@ app.delete('/api/history/:id', async (req, res) => {
   const { id } = req.params;
   if (!state.history) return res.status(404).json({ error: 'Not found.' });
   const before = state.history.length;
+  const beforeRanking = eligibleHistoryIdsFor(state.history);
   state.history = state.history.filter(h => h.id !== id);
   if (state.history.length === before) return res.status(404).json({ error: 'Not found.' });
+  syncRankingFor(state, beforeRanking);
   await saveState();
   res.json({ success: true });
+});
+
+app.put('/api/ranking', async (req, res) => {
+  const { order } = req.body;
+  if (!Array.isArray(order)) return res.status(400).json({ error: 'Ongeldige volgorde.' });
+  const eligible = eligibleHistoryIdsFor(state.history);
+  const eligibleSet = new Set(eligible);
+  const cleaned = [];
+  order.forEach(id => {
+    if (typeof id === 'string' && eligibleSet.has(id) && !cleaned.includes(id)) cleaned.push(id);
+  });
+  eligible.forEach(id => { if (!cleaned.includes(id)) cleaned.push(id); });
+  state.ranking = cleaned;
+  await saveState();
+  res.json({ success: true, ranking: state.ranking });
 });
 
 function csvEscape(value) {
@@ -757,6 +822,25 @@ app.post('/api/history/:id/rate', async (req, res) => {
   res.json({ success: true });
 });
 
+app.post('/api/wheel-last', async (req, res) => {
+  const { members: names } = req.body;
+  if (!Array.isArray(names)) return res.status(400).json({ error: 'Ongeldige deelnemerslijst.' });
+  const allowed = members.length ? new Set(members) : null;
+  const seen = new Set();
+  const clean = [];
+  names.forEach(raw => {
+    const name = typeof raw === 'string' ? raw.trim() : '';
+    if (!name || seen.has(name)) return;
+    if (allowed && !allowed.has(name)) return;
+    seen.add(name);
+    clean.push(name);
+  });
+  if (!clean.length) return res.status(400).json({ error: 'Geen geldige deelnemers.' });
+  state.lastWheel = { members: clean, at: new Date().toISOString() };
+  await saveState();
+  res.json({ success: true, lastWheel: state.lastWheel });
+});
+
 app.post('/api/claim-organizer', async (req, res) => {
   if (state.organizer && state.organizer !== req.auth.user) {
     return res.status(409).json({ error: 'An organizer is already assigned.' });
@@ -767,21 +851,25 @@ app.post('/api/claim-organizer', async (req, res) => {
 });
 
 app.post('/api/take-organizer', async (req, res) => {
-  const { wishlist, history } = state;
+  const { wishlist, history, ranking, lastWheel } = state;
   state = defaultState();
   state.organizer = req.auth.user;
   state.wishlist = wishlist;
   state.history = history;
+  state.ranking = ranking || [];
+  state.lastWheel = lastWheel || null;
   await saveState();
   res.json({ success: true });
 });
 
 app.post('/api/reset', async (req, res) => {
-  const { organizer, wishlist, history } = state;
+  const { organizer, wishlist, history, ranking, lastWheel } = state;
   state = defaultState();
   state.organizer = organizer;
   state.wishlist = wishlist;
   state.history = history;
+  state.ranking = ranking || [];
+  state.lastWheel = lastWheel || null;
   await saveState();
   res.json({ success: true });
 });
