@@ -4680,7 +4680,7 @@
     if (data.isLatestYear) {
       let picksContent;
       if (p.count) {
-        picksContent = `<p class="wrapped-sub">Je koos als organisator in totaal <strong>${p.count}</strong> ${p.count === 1 ? 'boek' : 'boeken'}.</p>
+        picksContent = `<p class="wrapped-sub">Je koos als organisator in totaal <strong>${p.count}</strong> ${p.count === 1 ? 'boek' : 'boeken'} over alle jaren.</p>
           <div class="wrapped-stat-grid">
             <div class="wrapped-stat-card"><div class="wrapped-stat-label">Gem. pagina's</div><div class="wrapped-stat-value">${p.averagePages != null ? wrappedFmt(p.averagePages, 1) : '—'}</div></div>
             <div class="wrapped-stat-card"><div class="wrapped-stat-label">Totaal pagina's</div><div class="wrapped-stat-value">${wrappedFmt(p.totalPages, 0)}</div></div>
@@ -4693,7 +4693,7 @@
       } else {
         picksContent = '<p class="wrapped-sub">Je hebt nog geen boeken als organisator gekozen.</p>';
       }
-      slides.push(`<div class="wrapped-kicker">Jouw gekozen boeken</div><h2 class="wrapped-title">Jouw picks</h2>${picksContent}`);
+      slides.push(`<div class="wrapped-kicker">Jouw gekozen boeken · alle jaren</div><h2 class="wrapped-title">Jouw picks</h2>${picksContent}`);
 
       let mixContent;
       if (p.count) {
@@ -4701,14 +4701,14 @@
         const maxNat = Math.max(1, ...p.nationalities.map(n => n.count));
         const genreBars = p.genres.slice(0, 8).map(g => `<div class="wrapped-bar-row"><span class="wrapped-bar-label">${esc(g.label)}</span><span class="wrapped-bar-track"><span class="wrapped-bar-fill" style="width:${(g.count / maxGenre) * 100}%"></span></span><span class="wrapped-bar-count">${g.count}</span></div>`).join('');
         const natBars = p.nationalities.slice(0, 8).map(n => `<div class="wrapped-bar-row"><span class="wrapped-bar-label">${esc(countryLabel(n.label))}</span><span class="wrapped-bar-track"><span class="wrapped-bar-fill" style="width:${(n.count / maxNat) * 100}%"></span></span><span class="wrapped-bar-count">${n.count}</span></div>`).join('');
-        mixContent = `<p class="wrapped-sub">Genres en auteursnationaliteiten van alle boeken die jij als organisator koos.</p>
+        mixContent = `<p class="wrapped-sub">Alle jaren samen: genres en auteursnationaliteiten van alle boeken die jij als organisator koos.</p>
           ${genreBars ? `<div class="wrapped-kicker">Genres</div><div class="wrapped-bars">${genreBars}</div>` : ''}
           ${natBars ? `<div class="wrapped-kicker" style="margin-top:1rem">Auteursnationaliteiten</div><div class="wrapped-bars">${natBars}</div>` : ''}
           ${!genreBars && !natBars ? '<p class="wrapped-sub">Vul genres en nationaliteiten aan in de geschiedenis om deze mix te zien.</p>' : ''}`;
       } else {
         mixContent = '<p class="wrapped-sub">Nog geen picks om te analyseren.</p>';
       }
-      slides.push(`<div class="wrapped-kicker">Jouw picks in cijfers</div><h2 class="wrapped-title">Genres &amp; landen van jouw picks</h2>${mixContent}`);
+      slides.push(`<div class="wrapped-kicker">Jouw picks in cijfers · alle jaren</div><h2 class="wrapped-title">Genres &amp; landen van jouw picks</h2>${mixContent}`);
     }
 
     const prev = data.previousYears || [];
