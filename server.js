@@ -167,7 +167,7 @@ app.use(express.static('public'));
 // ── Storage ────────────────────────────────────────────────────────────────
 
 function defaultState() {
-  return { books: [], expectedVoters: 0, votes: {}, alreadyRead: {}, phase: 'setup', organizer: null, wishlist: [], history: [], ranking: [], lastWheel: null, concludedAt: null, tieResolved: false, chosenBook: null, meeting: null, revealed: false };
+  return { books: [], expectedVoters: 0, votes: {}, alreadyRead: {}, phase: 'setup', organizer: null, wishlist: [], history: [], ranking: [], lastWheel: null, publicationYearsMigrated: false, concludedAt: null, tieResolved: false, chosenBook: null, meeting: null, revealed: false };
 }
 
 function sortHistoryForDisplay(history) {
@@ -213,6 +213,7 @@ function migrate(data) {
   if (!data.history) data.history = [];
   if (!Array.isArray(data.ranking)) data.ranking = [];
   if (!('lastWheel' in data)) data.lastWheel = null;
+  if (!('publicationYearsMigrated' in data)) data.publicationYearsMigrated = false;
   if (!('concludedAt' in data)) data.concludedAt = null;
   if (!('tieResolved' in data)) data.tieResolved = false;
   if (!('chosenBook' in data)) data.chosenBook = null;
@@ -429,6 +430,36 @@ function parsePublicationYear(value) {
   return m ? parseInt(m[0], 10) : null;
 }
 
+function earliestYearFromGoogleItems(items, title, author) {
+  const norm = s => (s || '').toLowerCase().trim();
+  const wantTitle = norm(title);
+  const wantAuthor = norm(author);
+  const relevant = (items || []).filter(it => {
+    const vi = it.volumeInfo || {};
+    const t = norm(vi.title);
+    const a = norm(vi.authors?.[0]);
+    const titleMatch = t && (t === wantTitle || t.includes(wantTitle) || wantTitle.includes(t));
+    const authorMatch = wantAuthor ? a && (a.includes(wantAuthor) || wantAuthor.includes(a)) : true;
+    return titleMatch && authorMatch;
+  });
+  const pool = relevant.length ? relevant : (items || []);
+  const years = pool.map(it => parsePublicationYear(it.volumeInfo?.publishedDate)).filter(Boolean);
+  return years.length ? Math.min(...years) : null;
+}
+
+async function fetchOpenLibraryFirstYear(title, author) {
+  try {
+    const params = new URLSearchParams({ title, limit: '3' });
+    if (author) params.set('author', author);
+    const search = await fetchJson(`https://openlibrary.org/search.json?${params}`);
+    const doc = search.docs?.[0];
+    const year = parsePublicationYear(doc?.first_publish_year);
+    return year || null;
+  } catch {
+    return null;
+  }
+}
+
 function cleanGenres(value) {
   const raw = Array.isArray(value) ? value : typeof value === 'string' ? [value] : [];
   const split = raw.flatMap(s => String(s).split(/[/,;]/).map(part => part.trim()).filter(Boolean));
@@ -585,8 +616,11 @@ async function mapLimit(items, limit, fn) {
 
 async function fetchGoogleBookMeta(title, author) {
   try {
-    const data = await googleBooksSearch(title, author);
-    const items = data.items || [];
+    const [data, olYear] = await Promise.all([
+      googleBooksSearch(title, author).catch(() => null),
+      fetchOpenLibraryFirstYear(title, author),
+    ]);
+    const items = data?.items || [];
     const norm = s => (s || '').toLowerCase().trim();
     const wantTitle = norm(title);
     const wantAuthor = norm(author);
@@ -606,10 +640,12 @@ async function fetchGoogleBookMeta(title, author) {
       })
       .sort((a, b) => b.score - a.score);
     const best = scored[0]?.vi;
-    if (!best) return {};
+    const googleYear = earliestYearFromGoogleItems(items, title, author);
+    const years = [googleYear, olYear].filter(Boolean);
+    if (!best && !years.length) return {};
     return {
-      originalLanguage: languageDisplayName(best.language),
-      publicationYear: parsePublicationYear(best.publishedDate),
+      originalLanguage: best ? languageDisplayName(best.language) : null,
+      publicationYear: years.length ? Math.min(...years) : null,
     };
   } catch {
     return {};
@@ -617,22 +653,24 @@ async function fetchGoogleBookMeta(title, author) {
 }
 
 async function enrichMissingHistoryMetadata() {
-  const entries = (state.history || []).filter(e => e.book && (
-    !e.book.originalLanguage || !e.book.publicationYear || !e.book.authorNationality || !e.book.authorGender
+  const history = state.history || [];
+  const replaceYears = !state.publicationYearsMigrated;
+  const authorEntries = history.filter(e => e.book && (!e.book.authorNationality || !e.book.authorGender));
+  const bookMetaEntries = history.filter(e => e.book && e.book.title && (
+    replaceYears || !e.book.originalLanguage || !e.book.publicationYear
   ));
-  if (!entries.length) return;
+  if (!authorEntries.length && !bookMetaEntries.length && !replaceYears) return;
 
-  console.log(`Metadata enrichment: filling missing fields for ${entries.length} history entries...`);
+  console.log(`Metadata enrichment: filling metadata for ${Math.max(authorEntries.length, bookMetaEntries.length)} history entries...`);
 
-  const authorNames = [...new Set(entries.map(e => (e.book.author || '').trim()).filter(Boolean))];
+  const authorNames = [...new Set(authorEntries.map(e => (e.book.author || '').trim()).filter(Boolean))];
   const authorMetas = new Map();
   await mapLimit(authorNames, 2, async author => {
     authorMetas.set(author, await fetchWikidataAuthor(author));
   });
 
   const bookMetaToFind = new Map();
-  entries.forEach(e => {
-    if ((e.book.originalLanguage && e.book.publicationYear) || !e.book.title) return;
+  bookMetaEntries.forEach(e => {
     const key = `${e.book.title.trim().toLowerCase()}|${(e.book.author || '').trim().toLowerCase()}`;
     if (!bookMetaToFind.has(key)) {
       bookMetaToFind.set(key, { title: e.book.title.trim(), author: (e.book.author || '').trim() });
@@ -643,8 +681,8 @@ async function enrichMissingHistoryMetadata() {
     bookMetaResults.set(key, await fetchGoogleBookMeta(book.title, book.author));
   });
 
-  let changed = false;
-  entries.forEach(e => {
+  let changed = replaceYears;
+  authorEntries.forEach(e => {
     const b = e.book;
     const meta = authorMetas.get((b.author || '').trim()) || {};
     if (!b.authorNationality && meta.authorNationality) {
@@ -655,20 +693,22 @@ async function enrichMissingHistoryMetadata() {
       b.authorGender = meta.authorGender;
       changed = true;
     }
-    if (b.title) {
-      const key = `${b.title.trim().toLowerCase()}|${(b.author || '').trim().toLowerCase()}`;
-      const bookMeta = bookMetaResults.get(key) || {};
-      if (!b.originalLanguage && bookMeta.originalLanguage) {
-        b.originalLanguage = bookMeta.originalLanguage;
-        changed = true;
-      }
-      if (!b.publicationYear && bookMeta.publicationYear) {
-        b.publicationYear = bookMeta.publicationYear;
-        changed = true;
-      }
+  });
+  bookMetaEntries.forEach(e => {
+    const b = e.book;
+    const key = `${b.title.trim().toLowerCase()}|${(b.author || '').trim().toLowerCase()}`;
+    const bookMeta = bookMetaResults.get(key) || {};
+    if (!b.originalLanguage && bookMeta.originalLanguage) {
+      b.originalLanguage = bookMeta.originalLanguage;
+      changed = true;
+    }
+    if (bookMeta.publicationYear && (replaceYears || !b.publicationYear) && b.publicationYear !== bookMeta.publicationYear) {
+      b.publicationYear = bookMeta.publicationYear;
+      changed = true;
     }
   });
 
+  if (replaceYears) state.publicationYearsMigrated = true;
   if (changed) {
     await saveState();
     console.log('Metadata enrichment: saved updated history metadata.');
@@ -801,6 +841,7 @@ app.get('/api/lookup', async (req, res) => {
           (x.id < y.id ? -1 : 1)
         );
 
+      const earliestYear = earliestYearFromGoogleItems(data.items, title, author);
       const results = ranked.slice(0, 5).map(it => {
         const vi = it.volumeInfo || {};
         return {
@@ -809,7 +850,7 @@ app.get('/api/lookup', async (req, res) => {
           pageCount: vi.pageCount || null,
           coverUrl: vi.imageLinks?.thumbnail?.replace('http:', 'https:') || null,
           description: vi.description || null,
-          publicationYear: parsePublicationYear(vi.publishedDate),
+          publicationYear: earliestYear,
           originalLanguage: languageDisplayName(vi.language),
           authorNationality: null,
           authorGender: null,
@@ -886,7 +927,7 @@ app.post('/api/setup', async (req, res) => {
   const clean = cleanBooks(books);
   if (clean.length < 2) return res.status(400).json({ error: 'Please provide at least 2 valid book titles.' });
   const expectedVoters = Math.max(1, members.length - 1);
-  state = { books: clean, expectedVoters, votes: {}, alreadyRead: {}, phase: 'voting', organizer: state.organizer, wishlist: state.wishlist, history: state.history || [], ranking: state.ranking || [], lastWheel: state.lastWheel || null, concludedAt: null, tieResolved: false, chosenBook: null, revealed: false };
+  state = { books: clean, expectedVoters, votes: {}, alreadyRead: {}, phase: 'voting', organizer: state.organizer, wishlist: state.wishlist, history: state.history || [], ranking: state.ranking || [], lastWheel: state.lastWheel || null, publicationYearsMigrated: state.publicationYearsMigrated || false, concludedAt: null, tieResolved: false, chosenBook: null, revealed: false };
   await saveState();
   res.json({ success: true });
 });
@@ -1201,25 +1242,27 @@ app.post('/api/claim-organizer', async (req, res) => {
 });
 
 app.post('/api/take-organizer', async (req, res) => {
-  const { wishlist, history, ranking, lastWheel } = state;
+  const { wishlist, history, ranking, lastWheel, publicationYearsMigrated } = state;
   state = defaultState();
   state.organizer = req.auth.user;
   state.wishlist = wishlist;
   state.history = history;
   state.ranking = ranking || [];
   state.lastWheel = lastWheel || null;
+  state.publicationYearsMigrated = publicationYearsMigrated || false;
   await saveState();
   res.json({ success: true });
 });
 
 app.post('/api/reset', async (req, res) => {
-  const { organizer, wishlist, history, ranking, lastWheel } = state;
+  const { organizer, wishlist, history, ranking, lastWheel, publicationYearsMigrated } = state;
   state = defaultState();
   state.organizer = organizer;
   state.wishlist = wishlist;
   state.history = history;
   state.ranking = ranking || [];
   state.lastWheel = lastWheel || null;
+  state.publicationYearsMigrated = publicationYearsMigrated || false;
   await saveState();
   res.json({ success: true });
 });
