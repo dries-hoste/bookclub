@@ -790,6 +790,223 @@ app.get('/api/me', (req, res) => {
   res.json({ name: req.auth.user });
 });
 
+// ── Wrapped (private per member) ───────────────────────────────────────────
+
+function wrappedAverage(values) {
+  const nums = values.filter(v => Number.isFinite(v));
+  return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+}
+
+function wrappedRound(value, digits = 2) {
+  if (value == null || !Number.isFinite(value)) return null;
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+function historyEntryYear(entry) {
+  const m = String(entry?.date || '').match(/^(\d{4})/);
+  return m ? Number(m[1]) : null;
+}
+
+function wrappedStyleLabel(myAvg, clubAvg, ratedCount) {
+  if (!ratedCount) return 'Nog niet aan het beoordelen';
+  if (myAvg == null || clubAvg == null) return 'Eigen smaak';
+  const diff = myAvg - clubAvg;
+  if (diff >= 0.4) return 'De gulle gever';
+  if (diff >= 0.15) return 'Iets milder dan de rest';
+  if (diff <= -0.4) return 'De strenge criticus';
+  if (diff <= -0.15) return 'Iets kritischer dan de rest';
+  return 'De consensuszoeker';
+}
+
+function wrappedDataForUser(user, requestedYear) {
+  const finished = sortHistoryForDisplay(state.history || []).slice(1);
+  const availableYears = [...new Set(finished.map(historyEntryYear).filter(Boolean))].sort((a, b) => b - a);
+  const latestYear = availableYears[0] || new Date().getFullYear();
+  const requested = Number(requestedYear);
+  const year = availableYears.includes(requested) ? requested : latestYear;
+  const previousYears = availableYears.filter(y => y < year);
+
+  const yearBooks = finished.filter(e => historyEntryYear(e) === year);
+  const positiveRating = value => {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const myRating = entry => positiveRating(entry?.ratings?.[user]);
+  const ratingsFrom = (entry, excludeUser) => Object.entries(entry?.ratings || {})
+    .filter(([name]) => name !== excludeUser)
+    .map(([, value]) => positiveRating(value))
+    .filter(v => v != null);
+
+  const myRated = yearBooks
+    .map(entry => ({ entry, rating: myRating(entry) }))
+    .filter(item => item.rating != null);
+  const myRatings = myRated.map(item => item.rating);
+  const myAvg = wrappedAverage(myRatings);
+
+  const othersRatings = [];
+  yearBooks.forEach(entry => othersRatings.push(...ratingsFrom(entry, user)));
+  const clubAvg = wrappedAverage(othersRatings);
+  const difference = myAvg != null && clubAvg != null ? myAvg - clubAvg : null;
+
+  const ratingValues = new Map();
+  myRatings.forEach(r => ratingValues.set(r, (ratingValues.get(r) || 0) + 1));
+  const mostCommon = [...ratingValues.entries()]
+    .sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null;
+
+  let highest = null;
+  let lowest = null;
+  myRated.forEach(({ entry, rating }) => {
+    const item = { title: entry.book?.title || '', author: entry.book?.author || '', rating };
+    if (!highest || rating > highest.rating) highest = item;
+    if (!lowest || rating < lowest.rating) lowest = item;
+  });
+
+  let outlier = null;
+  myRated.forEach(({ entry, rating }) => {
+    const others = ratingsFrom(entry, user);
+    if (!others.length) return;
+    const othersAvg = wrappedAverage(others);
+    const diff = rating - othersAvg;
+    if (!outlier || Math.abs(diff) > Math.abs(outlier.diff)) {
+      outlier = {
+        title: entry.book?.title || '',
+        author: entry.book?.author || '',
+        rating,
+        othersAverage: wrappedRound(othersAvg),
+        diff: wrappedRound(diff),
+      };
+    }
+  });
+
+  // Compare with every member who rated at least one book this year.
+  const memberRatings = new Map();
+  yearBooks.forEach(entry => {
+    Object.entries(entry.ratings || {}).forEach(([name, value]) => {
+      const rating = positiveRating(value);
+      if (rating == null) return;
+      if (!memberRatings.has(name)) memberRatings.set(name, []);
+      memberRatings.get(name).push(rating);
+    });
+  });
+  const rankedMembers = [...memberRatings.entries()]
+    .map(([name, values]) => ({ name, average: wrappedAverage(values), count: values.length }))
+    .sort((a, b) => b.average - a.average || a.name.localeCompare(b.name));
+  const myRankIdx = rankedMembers.findIndex(m => m.name === user);
+
+  const likes = [];
+  if (myRated.length) {
+    for (const member of rankedMembers) {
+      if (member.name === user) continue;
+      const diffs = [];
+      yearBooks.forEach(entry => {
+        const mine = myRating(entry);
+        if (mine == null) return;
+        const theirs = positiveRating(entry.ratings?.[member.name]);
+        if (theirs == null) return;
+        diffs.push(Math.abs(mine - theirs));
+      });
+      if (!diffs.length) continue;
+      const mae = wrappedAverage(diffs);
+      likes.push({
+        name: member.name,
+        similarity: Math.max(0, Math.round((1 - mae / 5) * 100)),
+        overlap: diffs.length,
+      });
+    }
+  }
+  likes.sort((a, b) => b.similarity - a.similarity || a.name.localeCompare(b.name));
+
+  // Picks-related stats are all-time and only shown in the latest/current Wrapped.
+  const isLatestYear = year === latestYear;
+  const picks = isLatestYear
+    ? (state.history || []).filter(e => (e.organizer || '').trim() === user)
+    : [];
+  const pickBooks = picks.map(e => e.book || {});
+  const pickPages = pickBooks
+    .map(b => Number(b.pageCount))
+    .filter(n => Number.isFinite(n) && n > 0);
+
+  let longestPick = null;
+  let shortestPick = null;
+  picks.forEach(entry => {
+    const pages = Number(entry.book?.pageCount);
+    if (!Number.isFinite(pages) || pages <= 0) return;
+    const item = { title: entry.book?.title || '', author: entry.book?.author || '', pages };
+    if (!longestPick || pages > longestPick.pages) longestPick = item;
+    if (!shortestPick || pages < shortestPick.pages) shortestPick = item;
+  });
+
+  const genreCounts = new Map();
+  const nationalityCounts = new Map();
+  pickBooks.forEach(book => {
+    const seenGenres = new Set();
+    (Array.isArray(book.genres) ? book.genres : []).forEach(raw => {
+      const label = String(raw || '').trim();
+      if (!label) return;
+      const key = label.toLowerCase();
+      if (seenGenres.has(key)) return;
+      seenGenres.add(key);
+      if (!genreCounts.has(key)) genreCounts.set(key, { label, count: 0 });
+      genreCounts.get(key).count++;
+    });
+    const nationality = String(book.authorNationality || '').trim();
+    if (nationality) {
+      const key = /^[A-Za-z]{2}$/.test(nationality) ? nationality.toUpperCase() : nationality.toLowerCase();
+      if (!nationalityCounts.has(key)) nationalityCounts.set(key, { label: /^[A-Za-z]{2}$/.test(nationality) ? nationality.toUpperCase() : nationality, count: 0 });
+      nationalityCounts.get(key).count++;
+    }
+  });
+
+  const pickRatingAvgs = picks
+    .map(entry => {
+      const vals = Object.entries(entry.ratings || {})
+        .map(([, value]) => positiveRating(value))
+        .filter(v => v != null);
+      return vals.length ? wrappedAverage(vals) : null;
+    })
+    .filter(v => v != null);
+
+  return {
+    year,
+    latestYear,
+    isLatestYear,
+    availableYears,
+    previousYears,
+    booksCount: yearBooks.length,
+    ratings: {
+      ratedCount: myRatings.length,
+      average: wrappedRound(myAvg),
+      clubAverage: wrappedRound(clubAvg),
+      difference: wrappedRound(difference),
+      mostCommon,
+      styleLabel: wrappedStyleLabel(myAvg, clubAvg, myRatings.length),
+      highest,
+      lowest,
+      outlier,
+    },
+    comparison: {
+      rank: myRankIdx >= 0 ? { position: myRankIdx + 1, total: rankedMembers.length } : null,
+      tasteTwin: likes[0] || null,
+      ratingRival: likes.length > 1 ? likes[likes.length - 1] : null,
+    },
+    picks: {
+      count: picks.length,
+      averagePages: pickPages.length ? wrappedRound(wrappedAverage(pickPages), 1) : null,
+      totalPages: pickPages.length ? pickPages.reduce((a, b) => a + b, 0) : 0,
+      longest: longestPick,
+      shortest: shortestPick,
+      genres: [...genreCounts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'nl')),
+      nationalities: [...nationalityCounts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
+      averageClubRating: pickRatingAvgs.length ? wrappedRound(wrappedAverage(pickRatingAvgs)) : null,
+    },
+  };
+}
+
+app.get('/api/wrapped', (req, res) => {
+  res.json(wrappedDataForUser(req.auth.user, req.query.year));
+});
+
 app.get('/api/lookup', async (req, res) => {
   const { title, author } = req.query;
   if (!title) return res.status(400).json({ error: 'Title required' });
