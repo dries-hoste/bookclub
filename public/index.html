@@ -792,21 +792,48 @@
     }
     .rating-modal-close:hover { color: var(--brown); }
     .rating-modal-book { font-family: 'Playfair Display', serif; font-size: 1.05rem; font-weight: 700; margin-bottom: 0.25rem; padding-right: 1.5rem; }
-    .rating-modal-author { font-size: 0.85rem; color: var(--gray); font-style: italic; margin-bottom: 1.5rem; }
-    .star-row { display: flex; justify-content: center; gap: 0.35rem; margin-bottom: 1.5rem; }
-    .star-btn {
-      background: none;
-      border: none;
-      font-size: 2rem;
+    .rating-modal-author { font-size: 0.85rem; color: var(--gray); font-style: italic; margin-bottom: 1.25rem; }
+    .rating-preview-wrap { margin-bottom: 1rem; }
+    .rating-preview-stars { font-size: 2rem; line-height: 1; margin-bottom: 0.45rem; }
+    .rating-value { font-size: 0.95rem; font-weight: 600; color: var(--brown); min-height: 1.2em; }
+    .rating-slider {
+      width: 100%;
+      margin: 0.5rem 0 0.15rem;
+      accent-color: var(--gold);
       cursor: pointer;
-      color: var(--border);
-      line-height: 1;
-      padding: 0.1rem;
-      transition: color 0.1s, transform 0.1s;
     }
-    .star-btn.active { color: var(--gold); }
-    .star-btn:hover { transform: scale(1.15); }
+    .rating-slider-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--gray);
+      margin-bottom: 1.25rem;
+    }
     .rating-save-btn { width: 100%; }
+
+    /* ── Fractional star display ── */
+    .star-display {
+      position: relative;
+      display: inline-block;
+      white-space: nowrap;
+      line-height: 1;
+      vertical-align: middle;
+    }
+    .star-display-bg { color: var(--border); }
+    .star-display-fill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      overflow: hidden;
+      color: var(--gold);
+      white-space: nowrap;
+      width: 0;
+    }
+    .star-display-num {
+      font-size: 0.78rem;
+      color: var(--gray);
+      font-variant-numeric: tabular-nums;
+    }
 
     /* ── History ratings display ── */
     .hist-ratings {
@@ -822,7 +849,12 @@
       color: var(--gray);
     }
     .hist-rating-name { min-width: 7rem; }
-    .hist-rating-stars { color: var(--gold); letter-spacing: 0.05em; }
+    .hist-rating-stars {
+      color: var(--gold);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
 
     /* ── Alert ── */
     .alert {
@@ -1760,7 +1792,10 @@
   <div class="wishlist-inner">
     <div class="wishlist-header">
       <h3 class="wishlist-title">Geschiedenis</h3>
-      <button class="link-btn" id="hist-toggle-btn">+ Item toevoegen</button>
+      <div style="display:flex;gap:0.9rem;align-items:center;flex-wrap:wrap">
+        <a class="link-btn" id="hist-export-btn" href="/api/history/export">Export CSV</a>
+        <button class="link-btn" id="hist-toggle-btn">+ Item toevoegen</button>
+      </div>
     </div>
 
     <div id="hist-add-form" style="display:none">
@@ -1846,13 +1881,15 @@
     <button class="rating-modal-close" id="rating-close" aria-label="Sluiten">&times;</button>
     <div class="rating-modal-book" id="rating-book-title"></div>
     <div class="rating-modal-author" id="rating-book-author"></div>
-    <div class="star-row" id="star-row">
-      <button class="star-btn" data-star="1">&#9733;</button>
-      <button class="star-btn" data-star="2">&#9733;</button>
-      <button class="star-btn" data-star="3">&#9733;</button>
-      <button class="star-btn" data-star="4">&#9733;</button>
-      <button class="star-btn" data-star="5">&#9733;</button>
+    <div class="rating-preview-wrap">
+      <div class="star-display rating-preview-stars" aria-hidden="true">
+        <span class="star-display-bg">★★★★★</span>
+        <span class="star-display-fill" id="rating-star-fill">★★★★★</span>
+      </div>
+      <div class="rating-value" id="rating-value">Geen beoordeling</div>
     </div>
+    <input type="range" class="rating-slider" id="rating-slider" min="0" max="5" step="0.25" value="0" aria-label="Beoordeling" />
+    <div class="rating-slider-labels"><span>0</span><span>5</span></div>
     <button class="btn btn-gold rating-save-btn" id="rating-save-btn">Opslaan</button>
   </div>
 </div>
@@ -3363,6 +3400,17 @@
 
   // ── Book detail modal ──────────────────────────────────────────────────────
 
+  function formatRating(value) {
+    return String(Math.round(Number(value) * 4) / 4);
+  }
+
+  function starDisplayHtml(value) {
+    const v = Math.max(0, Math.min(5, Number(value) || 0));
+    const pct = (v / 5) * 100;
+    const label = formatRating(v);
+    return `<span class="star-display" aria-label="${esc(label)} van 5 sterren"><span class="star-display-bg">★★★★★</span><span class="star-display-fill" style="width:${pct}%">★★★★★</span></span><span class="star-display-num">${esc(label)}</span>`;
+  }
+
   function openBookModal(book) {
     const overlay = document.getElementById('book-modal-overlay');
     document.getElementById('book-modal-title').textContent = book.title || '';
@@ -3391,7 +3439,7 @@
     if (entries.length) {
       ratingsEl.innerHTML = `<div class="book-modal-ratings-title">Beoordelingen</div>` +
         entries.map(([user, stars]) =>
-          `<div class="hist-rating-row"><span class="hist-rating-name">${esc(user)}</span><span class="hist-rating-stars">${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}</span></div>`
+          `<div class="hist-rating-row"><span class="hist-rating-name">${esc(user)}</span><span class="hist-rating-stars">${starDisplayHtml(stars)}</span></div>`
         ).join('');
     } else {
       ratingsEl.innerHTML = '';
@@ -3434,11 +3482,14 @@
   let ratingHistId = null;
   let selectedStars = 0;
 
-  function setStars(n) {
-    selectedStars = n;
-    document.querySelectorAll('.star-btn').forEach(btn => {
-      btn.classList.toggle('active', parseInt(btn.dataset.star) <= n);
-    });
+  function setRatingValue(n) {
+    const raw = Number(n) || 0;
+    const value = Math.max(0, Math.min(5, Math.round(raw * 4) / 4));
+    selectedStars = value;
+    const slider = document.getElementById('rating-slider');
+    if (parseFloat(slider.value) !== value) slider.value = String(value);
+    document.getElementById('rating-star-fill').style.width = `${(value / 5) * 100}%`;
+    document.getElementById('rating-value').textContent = value === 0 ? 'Geen beoordeling' : `${formatRating(value)} / 5`;
   }
 
   function openRatingModal(histId) {
@@ -3452,8 +3503,8 @@
     const book = entry.book || {};
     document.getElementById('rating-book-title').textContent = book.title || '';
     document.getElementById('rating-book-author').textContent = book.author || '';
-    const existing = (entry.ratings || {})[currentUser] || 0;
-    setStars(existing);
+    const existing = (entry.ratings || {})[currentUser];
+    setRatingValue(existing || 0);
     document.getElementById('rating-overlay').classList.add('open');
   }
 
@@ -3467,27 +3518,12 @@
     if (e.target === e.currentTarget) e.currentTarget.classList.remove('open');
   });
 
-  document.getElementById('star-row').addEventListener('click', e => {
-    const btn = e.target.closest('.star-btn');
-    if (!btn) return;
-    setStars(parseInt(btn.dataset.star));
-  });
-
-  document.getElementById('star-row').addEventListener('mouseover', e => {
-    const btn = e.target.closest('.star-btn');
-    if (!btn) return;
-    const n = parseInt(btn.dataset.star);
-    document.querySelectorAll('.star-btn').forEach(b => {
-      b.classList.toggle('active', parseInt(b.dataset.star) <= n);
-    });
-  });
-
-  document.getElementById('star-row').addEventListener('mouseleave', () => {
-    setStars(selectedStars);
+  document.getElementById('rating-slider').addEventListener('input', e => {
+    setRatingValue(parseFloat(e.target.value));
   });
 
   document.getElementById('rating-save-btn').addEventListener('click', async () => {
-    if (!selectedStars || !ratingHistId) return;
+    if (!ratingHistId) return;
     const res = await fetch(`/api/history/${ratingHistId}/rate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

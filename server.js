@@ -312,6 +312,85 @@ async function fetchOpenLibrary(title, author) {
   };
 }
 
+function googleBooksSearch(title, author, langRestrict) {
+  const parts = [`intitle:${title}`, author ? `inauthor:${author}` : ''].filter(Boolean);
+  const q = encodeURIComponent(parts.join(' '));
+  const apiKey = process.env.GOOGLE_BOOKS_API_KEY ? `&key=${process.env.GOOGLE_BOOKS_API_KEY}` : '';
+  const lang = langRestrict ? `&langRestrict=${langRestrict}` : '';
+  return fetchJson(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=10&printType=books${lang}${apiKey}`);
+}
+
+// Lightweight language check for description text. Metadata language can be
+// misleading (e.g. an English blurb on a foreign-language edition), so look
+// at the text itself first and fall back to the edition language.
+function detectTextLanguage(text) {
+  if (!text) return null;
+  const sample = ` ${String(text).toLowerCase().slice(0, 1200)} `;
+  const nlWords = [' het ', ' een ', ' van ', ' dat ', ' niet ', ' zijn ', ' voor ', ' met ', ' werd ', ' wordt ', ' naar ', ' door ', ' over ', ' maar ', ' ook ', ' als ', ' hij ', ' zij ', ' deze ', ' dit ', ' uit ', ' bij ', ' zich ', ' heeft ', ' hebben ', ' kan ', ' om ', ' te '];
+  const enWords = [' the ', ' and ', ' of ', ' to ', ' in ', ' is ', ' that ', ' with ', ' for ', ' as ', ' by ', ' this ', ' from ', ' his ', ' her ', ' it ', ' was ', ' are ', ' be ', ' an ', ' on ', ' at ', ' or ', ' he ', ' she ', ' they ', ' their ', ' have ', ' has ', ' not ', ' but ', ' which ', ' when ', ' what ', ' who '];
+  let nl = 0, en = 0;
+  nlWords.forEach(w => { if (sample.includes(w)) nl++; });
+  enWords.forEach(w => { if (sample.includes(w)) en++; });
+  if (nl === en) return null;
+  return nl > en ? 'nl' : 'en';
+}
+
+function normalizeDescriptionLang(metaLang, text) {
+  const detected = detectTextLanguage(text);
+  if (detected) return detected;
+  const lang = (metaLang || '').toLowerCase();
+  if (lang === 'nl' || lang === 'dut' || lang === 'nld') return 'nl';
+  if (lang === 'en' || lang === 'eng') return 'en';
+  return 'other';
+}
+
+function languageRank(lang) {
+  return lang === 'nl' ? 0 : lang === 'en' ? 1 : 2;
+}
+
+// Pick a description, preferring Dutch, then English, then any other language.
+async function resolveDescription(title, author, items) {
+  const candidates = [];
+  const addCandidate = (text, metaLang) => {
+    if (text) candidates.push({ text, lang: normalizeDescriptionLang(metaLang, text) });
+  };
+  (items || []).forEach(it => {
+    const vi = it.volumeInfo || {};
+    addCandidate(vi.description, vi.language);
+  });
+
+  const hasLang = lang => candidates.some(c => c.lang === lang);
+  const tasks = [];
+  if (!hasLang('nl')) {
+    tasks.push(googleBooksSearch(title, author, 'nl').then(data => {
+      (data.items || []).forEach(it => {
+        const vi = it.volumeInfo || {};
+        addCandidate(vi.description, vi.language);
+      });
+    }).catch(() => {}));
+    if (!hasLang('en')) {
+      tasks.push(googleBooksSearch(title, author, 'en').then(data => {
+        (data.items || []).forEach(it => {
+          const vi = it.volumeInfo || {};
+          addCandidate(vi.description, vi.language);
+        });
+      }).catch(() => {}));
+    }
+  }
+  await Promise.allSettled(tasks);
+
+  if (!candidates.some(c => c.lang === 'nl' || c.lang === 'en')) {
+    try {
+      const ol = await fetchOpenLibrary(title, author);
+      if (ol?.description) addCandidate(ol.description, null);
+    } catch {}
+  }
+
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => languageRank(a.lang) - languageRank(b.lang));
+  return candidates[0].text;
+}
+
 app.get('/api/me', (req, res) => {
   res.json({ name: req.auth.user });
 });
@@ -320,10 +399,7 @@ app.get('/api/lookup', async (req, res) => {
   const { title, author } = req.query;
   if (!title) return res.status(400).json({ error: 'Title required' });
   try {
-    const parts = [`intitle:${title}`, author ? `inauthor:${author}` : ''].filter(Boolean);
-    const q = encodeURIComponent(parts.join(' '));
-    const apiKey = process.env.GOOGLE_BOOKS_API_KEY ? `&key=${process.env.GOOGLE_BOOKS_API_KEY}` : '';
-    const data = await fetchJson(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=10&printType=books${apiKey}`);
+    const data = await googleBooksSearch(title, author);
 
     if (data.items?.length) {
       const norm = s => (s || '').toLowerCase().trim();
@@ -384,10 +460,8 @@ app.get('/api/lookup', async (req, res) => {
       // Top-level fields describe the best match (used by the book-detail
       // modal); `results` carries the choices for the lookup picker.
       const best = results[0];
-      let description = best.description;
-      if (!description) {
-        try { description = (await fetchOpenLibrary(best.title, best.author))?.description || null; } catch {}
-      }
+      const description = await resolveDescription(best.title, best.author, data.items);
+      if (results[0]) results[0].description = description;
       return res.json({ found: true, ...best, description, results });
     }
 
@@ -616,15 +690,69 @@ app.delete('/api/history/:id', async (req, res) => {
   res.json({ success: true });
 });
 
+function csvEscape(value) {
+  const s = value == null ? '' : String(value);
+  return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function csvNumber(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '';
+  return String(Math.round(n * 100) / 100).replace('.', ',');
+}
+
+app.get('/api/history/export', (req, res) => {
+  const history = (state.history || [])
+    .slice()
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+  const names = [...members];
+  const seen = new Set(names);
+  const addName = name => {
+    if (name && !seen.has(name)) { seen.add(name); names.push(name); }
+  };
+  history.forEach(entry => {
+    Object.keys(entry.ratings || {}).forEach(addName);
+    addName(entry.organizer);
+  });
+
+  const header = ['Datum', 'Organisator', 'Titel', 'Auteur', "Pagina's", ...names, 'Gemiddelde'];
+  const rows = history.map(entry => {
+    const book = entry.book || {};
+    const ratings = entry.ratings || {};
+    const values = Object.values(ratings).map(Number).filter(Number.isFinite);
+    const avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+    return [
+      entry.date || '',
+      entry.organizer || '',
+      book.title || '',
+      book.author || '',
+      book.pageCount == null ? '' : book.pageCount,
+      ...names.map(name => ratings[name] == null ? '' : csvNumber(ratings[name])),
+      avg == null ? '' : csvNumber(avg),
+    ];
+  });
+
+  const csv = '\uFEFF' + [header, ...rows].map(row => row.map(csvEscape).join(';')).join('\r\n') + '\r\n';
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="bookclub-geschiedenis.csv"');
+  res.send(csv);
+});
+
 app.post('/api/history/:id/rate', async (req, res) => {
   const { id } = req.params;
   const { stars } = req.body;
   if (!state.history) return res.status(404).json({ error: 'Not found.' });
   const entry = state.history.find(h => h.id === id);
   if (!entry) return res.status(404).json({ error: 'Not found.' });
-  if (!Number.isInteger(stars) || stars < 1 || stars > 5) return res.status(400).json({ error: 'Geef 1 tot 5 sterren.' });
+  const value = typeof stars === 'number' ? stars : NaN;
+  if (!Number.isFinite(value) || value < 0 || value > 5 || Math.abs(value * 4 - Math.round(value * 4)) > 1e-9) {
+    return res.status(400).json({ error: 'Geef 0 tot 5 sterren in stappen van een kwart.' });
+  }
   if (!entry.ratings) entry.ratings = {};
-  entry.ratings[req.auth.user] = stars;
+  const rounded = Math.round(value * 4) / 4;
+  if (rounded === 0) delete entry.ratings[req.auth.user];
+  else entry.ratings[req.auth.user] = rounded;
   await saveState();
   res.json({ success: true });
 });
@@ -692,7 +820,7 @@ async function start() {
   const historyCount = state.history?.length ?? 0;
   const wishlistCount = state.wishlist?.length ?? 0;
   console.log(`State loaded: phase=${state.phase}, history=${historyCount}, wishlist=${wishlistCount}`);
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`\nBookclub app → http://localhost:${PORT}`);
     if (members.length) {
       console.log(`Members: ${members.join(', ')}`);
@@ -701,6 +829,14 @@ async function start() {
     }
     console.log(`Password: ${password || 'changeme'}\n`);
   });
+
+  const shutdown = signal => {
+    console.log(`Received ${signal}, shutting down.`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 start().catch(err => { console.error('Failed to start:', err); process.exit(1); });
